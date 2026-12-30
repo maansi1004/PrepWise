@@ -8,6 +8,7 @@ import SubjectPage from './pages/SubjectPage';
 import CategoryPage from './pages/CategoryPage';
 import RevisionPage from './pages/RevisionPage';
 import TasksPage from './pages/TasksPage';
+import InterviewPrepPage from './pages/InterviewPrepPage';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -40,6 +41,7 @@ function AppRoutes() {
       <Route path="/subjects/:subjectId" element={guard(<SubjectPage />)} />
       <Route path="/categories/:categoryId" element={guard(<CategoryPage />)} />
       <Route path="/revision" element={guard(<RevisionPage />)} />
+      <Route path="/prep" element={guard(<InterviewPrepPage />)} />
       <Route path="/tasks" element={guard(<TasksPage />)} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

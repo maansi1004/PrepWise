@@ -6,7 +6,7 @@ import { extractDocumentText } from '../lib/extractText.js';
 import { presentResources } from '../lib/presenter.js';
 import { computeNextSchedule, RATINGS } from '../lib/scheduler.js';
 import { str, normalizeUrl } from '../lib/http.js';
-import { summarize, analyzeVision, AiQuotaError } from '../services/aiService.js';
+import { summarize, analyzeVision, createFlashcards, AiQuotaError } from '../services/aiService.js';
 import {
   indexResource,
   runInBackground,
@@ -240,6 +240,80 @@ export async function summarizeResource(req, res) {
   // Also (re)build the semantic index for this file resource.
   const indexText = buildIndexText(updated, extractedText);
   if (indexText.trim()) runInBackground(indexResource(resource.id, indexText, req.user.id), 'Indexing');
+}
+
+// POST /api/categories/:categoryId/resources/:id/flashcards
+// Distills a long note, summary, PDF, Office doc, or OCR'd image into atomic Q&A flashcards in the same category.
+export async function generateResourceFlashcards(req, res) {
+  const resource = await ownedResource(req);
+  if (!resource || resource.categoryId !== req.params.categoryId) {
+    return res.fail(404, 'Not found');
+  }
+
+  const rawCount = req.body?.count === undefined ? 4 : Number(req.body.count);
+  if (!Number.isInteger(rawCount) || rawCount < 2 || rawCount > 8) {
+    return res.fail(400, 'Flashcard count must be an integer between 2 and 8');
+  }
+
+  const chunks = await prisma.resourceChunk.findMany({
+    where: { resourceId: resource.id },
+    orderBy: { chunkIndex: 'asc' },
+    take: 20,
+  });
+
+  let fileText = chunks.map((c) => c.content).join('\n\n');
+  if (!fileText.trim() && resource.storageKey) {
+    try {
+      const buffer = await downloadFile(resource.storageKey);
+      const extracted = await extractDocumentText(buffer, resource.mimeType);
+      fileText = extracted.text || '';
+    } catch (err) {
+      console.error('Download for flashcards failed:', err.message);
+      return res.fail(502, 'Could not read the file from storage');
+    }
+  }
+
+  const material = [resource.title, resource.topic, resource.summary, resource.content, fileText]
+    .filter((s) => s && s.trim())
+    .join('\n\n');
+
+  if (material.trim().length < 40) {
+    return res.fail(422, 'This card needs more study text or an AI summary before generating flashcards.');
+  }
+
+  let generated;
+  try {
+    generated = await createFlashcards(req.user.id, material, rawCount);
+  } catch (err) {
+    if (err instanceof AiQuotaError) return aiQuota(res);
+    throw err;
+  }
+  if (generated.status === 'unavailable') return aiDown(res);
+  if (!generated.cards.length) {
+    return res.fail(422, 'Could not generate flashcards from this card');
+  }
+
+  const created = await prisma.$transaction(
+    generated.cards.map((card) =>
+      prisma.resource.create({
+        data: {
+          title: `Q: ${card.question}`.slice(0, 200),
+          topic: card.topic || resource.topic || null,
+          content: `${card.answer}\n\n— Source: ${resource.title}`,
+          categoryId: resource.categoryId,
+        },
+      }),
+    ),
+  );
+
+  res.status(201).json({
+    count: created.length,
+    cards: await presentResources(created),
+  });
+
+  for (const card of created) {
+    runInBackground(indexResource(card.id, textForResource(card), req.user.id), 'Indexing flashcard');
+  }
 }
 
 // ---------------------------------------------------------------- spaced repetition

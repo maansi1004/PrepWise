@@ -2257,6 +2257,306 @@ a.stat:hover .stat-cta {
 }
 
 /* ==========================================================================
+   Interview Prep Studio: Grounded RAG Chat & Mock Interviewer
+   ========================================================================== */
+
+.prep-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.quota-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--orange-ink);
+  background: var(--note-yellow);
+  border: 1px solid rgba(179, 92, 14, 0.25);
+  border-radius: 999px;
+  box-shadow: 0 3px 8px rgba(45, 32, 10, 0.1);
+}
+
+.prep-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 24px;
+  background: var(--paper-warm);
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-md);
+  flex-wrap: wrap;
+}
+
+.prep-scope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.prep-select {
+  width: auto;
+  min-width: 190px;
+  padding: 7px 11px;
+  font-size: 13.5px;
+}
+
+.scope-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--blue-ink);
+  background: var(--blue-ink-soft);
+  border: 1px solid rgba(36, 71, 158, 0.25);
+  border-radius: 999px;
+}
+
+.scope-badge-clear {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--blue-ink);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 50%;
+}
+
+.scope-badge-clear:hover {
+  background: rgba(36, 71, 158, 0.12);
+}
+
+.prep-empty {
+  margin-bottom: 22px;
+}
+
+.chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.chat-user-msg {
+  align-self: flex-end;
+  max-width: 82%;
+  padding: 12px 16px;
+  background: var(--blue-ink-soft);
+  border: 1px solid rgba(36, 71, 158, 0.24);
+  border-radius: 12px 12px 3px 12px;
+}
+
+.chat-user-msg p {
+  margin: 2px 0 0;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.chat-role-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--blue-ink);
+}
+
+.chat-ai-card {
+  border-left: 4px solid var(--orange-ink);
+}
+
+.chat-answer-text {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.citation-list {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--paper-border);
+}
+
+.citation-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.citation-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  background: var(--paper-warm);
+  border: 1px solid var(--paper-border);
+  border-radius: 8px;
+  color: var(--ink);
+  transition: border-color 0.15s ease, translate 0.15s ease, background-color 0.15s ease;
+}
+
+.citation-card:hover {
+  text-decoration: none;
+  border-color: var(--blue-ink);
+  background: var(--blue-ink-soft);
+  translate: 0 -1px;
+}
+
+.citation-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+}
+
+.citation-idx {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--blue-ink);
+}
+
+.citation-snippet {
+  font-size: 12px;
+  color: var(--ink-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.followup-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.chat-input-bar {
+  margin-top: 8px;
+}
+
+.quiz-setup-bar {
+  display: grid;
+  grid-template-columns: 1fr 180px auto;
+  gap: 12px;
+  align-items: end;
+  padding: 16px 18px;
+}
+
+.quiz-start-btn {
+  height: 41px;
+}
+
+.quiz-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quiz-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 13px;
+  font-size: 13.5px;
+  color: var(--ink);
+  background: var(--note-yellow);
+  border-left: 3px solid var(--orange-ink);
+  border-radius: 4px 8px 8px 4px;
+}
+
+.quiz-hint svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--orange-ink);
+}
+
+.eval-card {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1.5px dashed var(--paper-border);
+  animation: slideDown 0.2s ease both;
+}
+
+.eval-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.eval-box {
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-size: 13.5px;
+}
+
+.eval-box ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.eval-box li {
+  margin-bottom: 4px;
+}
+
+.eval-good {
+  background: var(--green-ink-soft);
+  border: 1px solid rgba(33, 110, 69, 0.22);
+  color: var(--ink);
+}
+
+.eval-good .eval-heading {
+  color: var(--green-ink);
+}
+
+.eval-gaps {
+  background: var(--orange-ink-soft);
+  border: 1px solid rgba(179, 92, 14, 0.24);
+  color: var(--ink);
+}
+
+.eval-gaps .eval-heading {
+  color: var(--orange-ink);
+}
+
+.eval-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.eval-ideal::before {
+  content: '✦ MODEL INTERVIEW ANSWER';
+}
+
+/* ==========================================================================
    Motion, Focus States & Responsive Breakpoints
    ========================================================================== */
 
@@ -2383,7 +2683,8 @@ a:focus-visible,
   }
 
   .task-form,
-  .form-split {
+  .form-split,
+  .quiz-setup-bar {
     grid-template-columns: 1fr;
   }
 

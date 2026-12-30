@@ -51,7 +51,6 @@ export async function summarize(userId, text) {
 }
 
 // Multimodal Vision analysis for images & scanned PDFs (1 quota unit).
-// -> { status: 'ok' | 'no_text' | 'unavailable', topic, summary, extractedText }   (throws AiQuotaError)
 export async function analyzeVision(userId, buffer, mimeType) {
   if (!buffer || buffer.length === 0 || buffer.length > ai.MAX_VISION_BYTES || !mimeType) {
     return { status: 'no_text', topic: null, summary: null, extractedText: '' };
@@ -68,6 +67,45 @@ export async function analyzeVision(userId, buffer, mimeType) {
     summary: result.summary,
     extractedText: result.extractedText || '',
   };
+}
+
+// Grounded RAG notebook Q&A (1 generation unit; query embedding is reserved separately by retrieval).
+export async function askNotebook(userId, { question, passages, history }) {
+  await reserve(userId, 1);
+  const result = await ai.answerNotebookQuestion({ question, passages, history });
+  if (!result.ok) return { status: 'unavailable', answer: null, citedIndices: [], followUps: [] };
+  return {
+    status: 'ok',
+    answer: result.answer,
+    citedIndices: result.citedIndices,
+    followUps: result.followUps,
+  };
+}
+
+// Mock Interview quiz generation from study passages (1 quota unit).
+export async function buildQuiz(userId, { passages, count, difficulty }) {
+  if (!passages || !passages.length) return { status: 'no_text', questions: [] };
+  await reserve(userId, 1);
+  const result = await ai.generateInterviewQuiz({ passages, count, difficulty });
+  if (!result.ok) return { status: 'unavailable', questions: [] };
+  return { status: 'ok', questions: result.questions };
+}
+
+// Mock Interview answer evaluation (1 quota unit).
+export async function gradeAnswer(userId, { question, answer, keyPoints, topic }) {
+  await reserve(userId, 1);
+  const result = await ai.evaluateInterviewAnswer({ question, answer, keyPoints, topic });
+  if (!result.ok) return { status: 'unavailable', evaluation: null };
+  return { status: 'ok', evaluation: result.evaluation };
+}
+
+// Atomic Q&A flashcard generation from a study resource (1 quota unit).
+export async function createFlashcards(userId, text, count = 5) {
+  if (!text || text.trim().length < 40) return { status: 'no_text', cards: [] };
+  await reserve(userId, 1);
+  const result = await ai.generateAtomicFlashcards(text, count);
+  if (!result.ok) return { status: 'unavailable', cards: [] };
+  return { status: 'ok', cards: result.cards };
 }
 
 // Returns vectors or throws (AiQuotaError, or Error when the embedding service is down).

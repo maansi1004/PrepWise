@@ -1,6 +1,6 @@
 import { Link, NavLink } from 'react-router-dom';
 import {
-  LogOut, RefreshCw, ListTodo, NotebookPen, LayoutDashboard, Lightbulb, ArrowLeft,
+  LogOut, RefreshCw, ListTodo, NotebookPen, LayoutDashboard, Lightbulb, ArrowLeft, Brain,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -36,6 +36,10 @@ export default function Shell({ children, backTo, backLabel, folio = 'Study Desk
           <NavLink to="/revision" className="side-link">
             <RefreshCw size={17} />
             <span>Revise</span>
+          </NavLink>
+          <NavLink to="/prep" className="side-link">
+            <Brain size={17} />
+            <span>Interview Prep</span>
           </NavLink>
           <NavLink to="/tasks" className="side-link">
             <ListTodo size={17} />

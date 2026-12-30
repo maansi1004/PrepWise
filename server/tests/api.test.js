@@ -15,6 +15,10 @@ vi.mock('../src/lib/ai.js', async (importOriginal) => {
     getEmbedding: fake.getEmbedding,
     getTopicAndSummary: fake.getTopicAndSummary,
     getVisionTopicSummaryAndText: fake.getVisionTopicSummaryAndText,
+    answerNotebookQuestion: fake.answerNotebookQuestion,
+    generateInterviewQuiz: fake.generateInterviewQuiz,
+    evaluateInterviewAnswer: fake.evaluateInterviewAnswer,
+    generateAtomicFlashcards: fake.generateAtomicFlashcards,
   };
 });
 
@@ -948,5 +952,77 @@ describe('tasks', () => {
     expect((await bob.patch(`/api/tasks/${t.id}`).send({ title: 'x' })).status).toBe(404);
     expect((await bob.delete(`/api/tasks/${t.id}`)).status).toBe(404);
     expect((await alice.get('/api/tasks')).body[0].completed).toBe(false);
+  });
+});
+
+// ------------------------------------------------------------------ AI interview prep (Part 2)
+
+describe('AI interview prep: RAG chat, mock quiz, answer critique, and atomic flashcards', () => {
+  it('POST /api/ai/chat answers from owned chunks with citations and blocks foreign scopes', async () => {
+    const { subject, category } = await mkWorld(alice, 'OS', 'deadlocks');
+    await mkNote(alice, category.id, {
+      title: 'Coffman Conditions',
+      topic: 'Deadlock',
+      content: 'Deadlock requires mutual exclusion, hold and wait, no preemption, and circular wait.',
+    });
+    await waitForBackgroundJobs();
+
+    const chat = await alice.post('/api/ai/chat').send({ question: 'What conditions cause deadlock?' });
+    expect(chat.status).toBe(200);
+    expect(chat.body.answer).toContain('Coffman Conditions');
+    expect(chat.body.sources[0]).toMatchObject({
+      title: 'Coffman Conditions',
+      subjectName: 'OS',
+      categoryName: 'deadlocks',
+      categoryId: category.id,
+    });
+    expect(chat.body.followUps.length).toBeGreaterThan(0);
+
+    // Cross-user isolation: bob cannot query alice's subject or category
+    expect((await bob.post('/api/ai/chat').send({ question: 'deadlock', subjectId: subject.id })).status).toBe(404);
+    expect((await alice.post('/api/ai/chat').send({ question: '   ' })).status).toBe(400);
+  });
+
+  it('POST /api/ai/quiz and /api/ai/quiz/evaluate run a grounded mock interview round', async () => {
+    const { category } = await mkWorld(alice, 'DSA', 'graphs');
+    expect((await alice.post('/api/ai/quiz').send({ categoryId: category.id })).status).toBe(422);
+
+    await mkNote(alice, category.id, {
+      title: 'Dijkstra Shortest Path',
+      topic: 'Graphs',
+      content: 'Uses a min-heap for non-negative edge weights in O((V+E) log V).',
+    });
+    await waitForBackgroundJobs();
+
+    const quiz = await alice.post('/api/ai/quiz').send({ categoryId: category.id, count: 3, difficulty: 'deep-dive' });
+    expect(quiz.status).toBe(200);
+    expect(quiz.body.questions[0]).toMatchObject({
+      sourceTitle: 'Dijkstra Shortest Path',
+      categoryId: category.id,
+    });
+
+    const evalRes = await alice.post('/api/ai/quiz/evaluate').send({
+      question: quiz.body.questions[0].question,
+      answer: 'Greedy min-heap relaxation fails when negative edges shrink an already popped node.',
+      keyPoints: quiz.body.questions[0].keyPoints,
+    });
+    expect(evalRes.status).toBe(200);
+    expect(evalRes.body).toMatchObject({ verdict: 'Strong', score: 8 });
+  });
+
+  it('POST /categories/:id/resources/:id/flashcards creates atomic Q&A cards in the category', async () => {
+    const { category } = await mkWorld(alice, 'System Design', 'caching');
+    const source = await mkNote(alice, category.id, {
+      title: 'Caching Strategies',
+      topic: 'Caching',
+      content: 'Write-through writes to cache and DB synchronously; write-back batches DB writes asynchronously.',
+    });
+    await waitForBackgroundJobs();
+
+    const res = await alice.post(`/api/categories/${category.id}/resources/${source.id}/flashcards`).send({ count: 3 });
+    expect(res.status).toBe(201);
+    expect(res.body.count).toBe(3);
+    expect(res.body.cards[0].title).toMatch(/^Q: /);
+    expect((await bob.post(`/api/categories/${category.id}/resources/${source.id}/flashcards`).send({})).status).toBe(404);
   });
 });

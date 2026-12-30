@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Plus, Pencil, Trash2, FolderOpen, Folder } from 'lucide-react';
+import { Plus, Pencil, Trash2, FolderOpen, Folder, Brain } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import { errorMessage } from '../lib/format';
@@ -67,11 +67,18 @@ export default function SubjectPage() {
 
   return (
     <Shell backTo="/dashboard" backLabel="Subjects" folio="Subject · Divider Folders">
-      <header className="page-header">
-        <h1 className="page-title">Categories</h1>
-        <p className="page-subtitle">
-          Group resources into tabbed divider folders by topic or format — notes, PDFs, links, or problem sets.
-        </p>
+      <header className="page-header prep-header">
+        <div>
+          <h1 className="page-title">Categories</h1>
+          <p className="page-subtitle">
+            Group resources into tabbed divider folders by topic or format — notes, PDFs, links, or problem sets.
+          </p>
+        </div>
+        {!loading && categories.length > 0 && (
+          <Link to={`/prep?mode=quiz&subjectId=${subjectId}`} className="btn btn-ghost btn-sm icon-btn">
+            <Brain size={14} /> Quiz this subject
+          </Link>
+        )}
       </header>
 
       {error && <div className="alert" role="alert">{error}</div>}

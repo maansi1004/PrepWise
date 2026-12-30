@@ -66,3 +66,59 @@ export async function getVisionTopicSummaryAndText(buffer) {
     extractedText: text,
   };
 }
+
+export async function answerNotebookQuestion({ question, passages = [] }) {
+  if (question.includes('AIOUTAGE')) return { ok: false, answer: null, citedIndices: [], followUps: [] };
+  const top = passages[0];
+  return {
+    ok: true,
+    answer: top
+      ? `Grounded answer to "${question}" using ${top.title} [1].`
+      : `Your notebook does not cover "${question}" yet.`,
+    citedIndices: top ? [1] : [],
+    followUps: ['What are the complexity trade-offs?'],
+  };
+}
+
+export async function generateInterviewQuiz({ passages = [], count = 4 }) {
+  if (!passages.length) return { ok: true, questions: [] };
+  return {
+    ok: true,
+    questions: Array.from({ length: Math.min(count, passages.length) }, (_, idx) => ({
+      id: `q${idx + 1}`,
+      question: `Explain the core trade-offs of ${passages[idx].title}?`,
+      topic: passages[idx].topic || 'Interview Concept',
+      hint: `Focus on ${passages[idx].title} invariants.`,
+      keyPoints: ['Core invariant', 'Time and space complexity'],
+      sourceTitle: passages[idx].title,
+      categoryId: passages[idx].categoryId,
+    })),
+  };
+}
+
+export async function evaluateInterviewAnswer({ question, answer }) {
+  if (answer.includes('AIOUTAGE')) return { ok: false, evaluation: null };
+  return {
+    ok: true,
+    evaluation: {
+      score: 8,
+      verdict: 'Strong',
+      strengths: [`Addressed "${question.slice(0, 30)}" clearly`],
+      gaps: ['Mention worst-case space complexity'],
+      idealAnswer: 'Ideal concise answer covering invariants, runtime, and edge cases.',
+    },
+  };
+}
+
+export async function generateAtomicFlashcards(text, count = 4) {
+  if (!text || text.trim().length < 40) return { ok: true, cards: [] };
+  if (text.includes('AIOUTAGE')) return { ok: false, cards: [] };
+  return {
+    ok: true,
+    cards: Array.from({ length: Math.min(count, 3) }, (_, i) => ({
+      question: `Concept check #${i + 1} from notes?`,
+      answer: `Key takeaway #${i + 1} derived from ${text.trim().slice(0, 30)}.`,
+      topic: 'Flashcard Topic',
+    })),
+  };
+}

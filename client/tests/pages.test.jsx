@@ -14,6 +14,7 @@ const { default: Dashboard } = await import('../src/pages/Dashboard.jsx');
 const { default: SubjectPage } = await import('../src/pages/SubjectPage.jsx');
 const { default: CategoryPage } = await import('../src/pages/CategoryPage.jsx');
 const { default: RevisionPage } = await import('../src/pages/RevisionPage.jsx');
+const { default: InterviewPrepPage } = await import('../src/pages/InterviewPrepPage.jsx');
 const { default: TasksPage } = await import('../src/pages/TasksPage.jsx');
 const { default: Login } = await import('../src/pages/Login.jsx');
 const { default: Register } = await import('../src/pages/Register.jsx');
@@ -421,6 +422,27 @@ describe('CategoryPage', () => {
     await user.click(screen.getByRole('button', { name: 'Get summary' }));
     expect(await screen.findByText('Fresh summary.')).toBeInTheDocument();
   });
+
+  it('distills a resource into atomic Q&A flashcards in the same category', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [note] });
+    api.post.mockResolvedValue({
+      data: {
+        count: 2,
+        cards: [
+          { ...note, id: 'fc1', title: 'Q: When do two pointers work in O(n)?', content: 'When the array is sorted or monotonic.' },
+          { ...note, id: 'fc2', title: 'Q: Space complexity of two pointers?', content: 'O(1) auxiliary space.' },
+        ],
+      },
+    });
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('Two pointers');
+
+    await user.click(screen.getByRole('button', { name: /Make flashcards/ }));
+    expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/r1/flashcards', { count: 4 });
+    expect(await screen.findByText('Q: When do two pointers work in O(n)?')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/Created 2 atomic Q&A flashcards/);
+  });
 });
 
 // ---------------------------------------------------------------- RevisionPage
@@ -620,5 +642,129 @@ describe('Register', () => {
     await user.type(screen.getByLabelText('Password'), 'secret1');
     await user.click(screen.getByRole('button', { name: 'Register' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('User already registered');
+  });
+});
+
+// ---------------------------------------------------------------- InterviewPrepPage
+
+describe('InterviewPrepPage', () => {
+  beforeEach(() => {
+    api.get.mockImplementation(async (url) => {
+      if (url === '/ai/usage') return { data: { used: 4, limit: 200, day: '2026-12-30' } };
+      if (url === '/subjects') return { data: [{ id: 's1', name: 'DSA' }] };
+      if (url === '/subjects/s1/categories') return { data: [{ id: 'c1', name: 'Graphs' }] };
+      return { data: [] };
+    });
+  });
+
+  it('answers notebook questions with grounded citations and follow-up prompts', async () => {
+    const user = userEvent.setup();
+    api.post.mockResolvedValue({
+      data: {
+        answer: 'Dijkstra fails on negative edges because popped nodes cannot be relaxed again [1].',
+        sources: [
+          {
+            id: 'r1',
+            title: "Dijkstra's Algorithm",
+            topic: 'Shortest Paths',
+            categoryId: 'c1',
+            categoryName: 'Graphs',
+            subjectName: 'DSA',
+            snippet: 'Greedy min-heap shortest path...',
+          },
+        ],
+        followUps: ['When should I use Bellman-Ford?'],
+      },
+    });
+
+    renderAt(<InterviewPrepPage />, { path: '/prep', route: '/prep' });
+    expect(await screen.findByText(/4 \/ 200 AI calls today/)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Ask your notebook'), 'Why does Dijkstra fail on negative edges?');
+    await user.click(screen.getByRole('button', { name: /Ask Notebook/ }));
+
+    expect(api.post).toHaveBeenCalledWith('/ai/chat', {
+      question: 'Why does Dijkstra fail on negative edges?',
+      history: [],
+    });
+    expect(await screen.findByText(/Dijkstra fails on negative edges/)).toBeInTheDocument();
+    expect(screen.getByText("Dijkstra's Algorithm").closest('a')).toHaveAttribute('href', '/categories/c1');
+    expect(screen.getByRole('button', { name: /When should I use Bellman-Ford\?/ })).toBeInTheDocument();
+  });
+
+  it('generates a mock interview quiz, reveals hints, and evaluates candidate answers', async () => {
+    const user = userEvent.setup();
+    api.post.mockImplementation(async (url) => {
+      if (url === '/ai/quiz') {
+        return {
+          data: {
+            questions: [
+              {
+                id: 'q1',
+                question: 'Explain why Dijkstra fails with negative edge weights.',
+                topic: 'Graphs',
+                hint: 'Think about popped heap vertices.',
+                keyPoints: ['Greedy invariant'],
+                sourceTitle: 'Graph Notes',
+                categoryId: 'c1',
+              },
+            ],
+          },
+        };
+      }
+      return {
+        data: {
+          score: 9,
+          verdict: 'Strong',
+          strengths: ['Nailed the greedy finalized-distance invariant'],
+          gaps: ['Mention Bellman-Ford O(VE) fallback'],
+          idealAnswer: 'Once popped from the priority queue, a vertex distance is assumed minimal.',
+        },
+      };
+    });
+
+    renderAt(<InterviewPrepPage />, { path: '/prep?mode=quiz&subjectId=s1', route: '/prep' });
+    await user.click(screen.getByRole('button', { name: /Generate Quiz/ }));
+
+    expect(api.post).toHaveBeenCalledWith('/ai/quiz', { count: 4, difficulty: 'mixed', subjectId: 's1' });
+    expect(await screen.findByText('Explain why Dijkstra fails with negative edge weights.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Show hint/ }));
+    expect(screen.getByText('Think about popped heap vertices.')).toBeInTheDocument();
+
+    await user.type(
+      screen.getByLabelText('Your answer for question 1'),
+      'Popped vertices assume no negative edge can reduce an already settled path.',
+    );
+    await user.click(screen.getByRole('button', { name: /Evaluate Answer/ }));
+
+    expect(api.post).toHaveBeenCalledWith('/ai/quiz/evaluate', {
+      question: 'Explain why Dijkstra fails with negative edge weights.',
+      answer: 'Popped vertices assume no negative edge can reduce an already settled path.',
+      keyPoints: ['Greedy invariant'],
+      topic: 'Graphs',
+    });
+    expect(await screen.findByText('Strong · 9/10')).toBeInTheDocument();
+    expect(screen.getByText('Nailed the greedy finalized-distance invariant')).toBeInTheDocument();
+    expect(screen.getByText('Mention Bellman-Ford O(VE) fallback')).toBeInTheDocument();
+  });
+
+  it('restores the question and provides a 1-click Retry button if RAG chat fails', async () => {
+    const user = userEvent.setup();
+    api.post
+      .mockRejectedValueOnce(apiError(503, 'The AI service is unavailable right now. Please try again later.'))
+      .mockResolvedValueOnce({
+        data: { answer: 'Recovered answer on retry!', sources: [], followUps: [] },
+      });
+
+    renderAt(<InterviewPrepPage />, { path: '/prep', route: '/prep' });
+    await user.type(screen.getByLabelText('Ask your notebook'), 'What edge cases exist?');
+    await user.click(screen.getByRole('button', { name: /Ask Notebook/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/unavailable right now/);
+    expect(screen.getByLabelText('Ask your notebook')).toHaveValue('What edge cases exist?');
+
+    await user.click(screen.getByRole('button', { name: /Retry/ }));
+    expect(await screen.findByText('Recovered answer on retry!')).toBeInTheDocument();
   });
 });

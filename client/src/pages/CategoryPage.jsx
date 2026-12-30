@@ -2,8 +2,9 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   Plus, Pencil, CheckCircle2, Trash2, Sparkles, Inbox, Search, StickyNote, Link2, FileText,
-  Image, Paperclip, Presentation, FileSpreadsheet,
+  Image, Paperclip, Presentation, FileSpreadsheet, Layers, Brain,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import ResourceBody from '../components/ResourceBody';
@@ -55,9 +56,11 @@ export default function CategoryPage() {
   const [file, setFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [summarizingId, setSummarizingId] = useState(null);
+  const [flashcardBusyId, setFlashcardBusyId] = useState(null);
   const [ratingOpenId, setRatingOpenId] = useState(null);
   const [error, setError] = useState('');
   const [pageError, setPageError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const load = () =>
     api.get(base)
@@ -136,6 +139,7 @@ export default function CategoryPage() {
   const handleSummarize = async (r) => {
     setSummarizingId(r.id);
     setPageError('');
+    setNotice('');
     try {
       const res = await api.post(`${base}/${r.id}/summarize`);
       setResources((rs) => rs.map((x) => (x.id === r.id ? res.data : x)));
@@ -143,6 +147,22 @@ export default function CategoryPage() {
       setPageError(errorMessage(err, 'Failed to generate summary'));
     } finally {
       setSummarizingId(null);
+    }
+  };
+
+  const handleMakeFlashcards = async (r) => {
+    setFlashcardBusyId(r.id);
+    setPageError('');
+    setNotice('');
+    try {
+      const res = await api.post(`${base}/${r.id}/flashcards`, { count: 4 });
+      const cards = Array.isArray(res.data?.cards) ? res.data.cards : [];
+      setResources((rs) => [...cards, ...rs]);
+      setNotice(`Created ${cards.length} atomic Q&A flashcards from "${r.title}" — ready in Revise!`);
+    } catch (err) {
+      setPageError(errorMessage(err, 'Failed to generate flashcards'));
+    } finally {
+      setFlashcardBusyId(null);
     }
   };
 
@@ -162,6 +182,7 @@ export default function CategoryPage() {
       </header>
 
       {pageError && <div className="alert" role="alert">{pageError}</div>}
+      {notice && <div className="auth-notice" role="status">{notice}</div>}
 
       <div className="toolbar-row">
         <div className="search-box">
@@ -175,9 +196,14 @@ export default function CategoryPage() {
           />
         </div>
         {!loading && resources.length > 0 && (
-          <span className="section-count">
-            {filtered.length} {filtered.length === 1 ? 'card' : 'cards'}
-          </span>
+          <>
+            <span className="section-count">
+              {filtered.length} {filtered.length === 1 ? 'card' : 'cards'}
+            </span>
+            <Link to={`/prep?mode=quiz&categoryId=${categoryId}`} className="btn btn-ghost btn-sm icon-btn">
+              <Brain size={14} /> Quiz folder
+            </Link>
+          </>
         )}
       </div>
 
@@ -242,6 +268,16 @@ export default function CategoryPage() {
                     >
                       <Sparkles size={12} />{' '}
                       {summarizingId === r.id ? 'Summarizing...' : r.summary ? 'Re-summarize' : 'Get summary'}
+                    </button>
+                  )}
+                  {(r.fileName || r.content || r.summary) && !r.title.startsWith('Q: ') && (
+                    <button
+                      className="btn btn-ghost btn-sm icon-btn"
+                      disabled={flashcardBusyId === r.id}
+                      onClick={() => handleMakeFlashcards(r)}
+                    >
+                      <Layers size={12} />{' '}
+                      {flashcardBusyId === r.id ? 'Creating cards...' : 'Make flashcards'}
                     </button>
                   )}
                   <button className="btn btn-danger btn-sm icon-btn" onClick={() => handleDelete(r.id)}>

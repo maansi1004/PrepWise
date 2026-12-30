@@ -14,6 +14,10 @@ vi.mock('../src/lib/ai.js', async (importOriginal) => {
     getEmbedding: fake.getEmbedding,
     getTopicAndSummary: fake.getTopicAndSummary,
     getVisionTopicSummaryAndText: fake.getVisionTopicSummaryAndText,
+    answerNotebookQuestion: fake.answerNotebookQuestion,
+    generateInterviewQuiz: fake.generateInterviewQuiz,
+    evaluateInterviewAnswer: fake.evaluateInterviewAnswer,
+    generateAtomicFlashcards: fake.generateAtomicFlashcards,
   };
 });
 
@@ -518,7 +522,9 @@ describe('authentication hardening', () => {
     for (const [method, path] of [
       ['get', '/api/subjects'], ['post', '/api/subjects'], ['get', '/api/tasks'], ['get', '/api/revision'],
       ['get', '/api/search?q=x'], ['get', '/api/search/semantic?q=x'], ['get', '/api/ai/usage'],
+      ['post', '/api/ai/chat'], ['post', '/api/ai/quiz'], ['post', '/api/ai/quiz/evaluate'],
       ['get', '/api/categories/c/resources/r/file-url'], ['post', '/api/categories/c/resources/r/summarize'],
+      ['post', '/api/categories/c/resources/r/flashcards'],
     ]) {
       const res = await request(expired)[method](path).set('Authorization', 'Bearer old');
       expect(res.status, `${method} ${path}`).toBe(401);
