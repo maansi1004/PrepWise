@@ -1,0 +1,91 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Subject.userId, Task.userId and AiUsage.userId store the Supabase auth.users id.
+// There is no Prisma User model: Supabase Auth owns users.
+model Subject {
+  id         String     @id @default(uuid())
+  name       String
+  userId     String
+  createdAt  DateTime   @default(now())
+  categories Category[]
+
+  @@unique([userId, name])
+}
+
+model Category {
+  id        String     @id @default(uuid())
+  name      String
+  createdAt DateTime   @default(now())
+  subjectId String
+  subject   Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  resources Resource[]
+
+  @@unique([subjectId, name])
+}
+
+model Resource {
+  id             String          @id @default(uuid())
+  title          String
+  topic          String?
+  content        String?
+  url            String?
+  storageKey     String?
+  fileName       String?
+  fileSize       Int?
+  mimeType       String?
+  summary        String?
+  dateRevised    DateTime?
+  easeFactor     Float           @default(2.5)
+  intervalDays   Int             @default(0)
+  nextReviewDate DateTime?
+  indexVersion   Int             @default(0)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  categoryId     String
+  category       Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  chunks         ResourceChunk[]
+
+  // The database also enforces CHECK ("dateRevised" IS NULL) = ("nextReviewDate" IS NULL)
+  // (see migrations/1_security_hardening). Prisma can't express CHECK constraints in the schema.
+  @@index([categoryId])
+  @@index([nextReviewDate])
+}
+
+model ResourceChunk {
+  id         String                     @id @default(uuid())
+  resourceId String
+  resource   Resource                   @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  chunkIndex Int
+  content    String
+  embedding  Unsupported("vector(768)")?
+  createdAt  DateTime                   @default(now())
+
+  @@index([resourceId])
+}
+
+// Daily Gemini request counter. userId '*' is the global bucket. day is a UTC YYYY-MM-DD string.
+model AiUsage {
+  userId String
+  day    String
+  calls  Int    @default(0)
+
+  @@id([userId, day])
+}
+
+model Task {
+  id        String   @id @default(uuid())
+  title     String
+  date      DateTime
+  completed Boolean  @default(false)
+  userId    String
+  createdAt DateTime @default(now())
+
+  @@index([userId, date])
+}

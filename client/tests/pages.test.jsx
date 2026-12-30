@@ -1,0 +1,623 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { auth, resetAuth, renderAt, apiError } from './helpers.jsx';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+vi.mock('../src/api/axios.js', () => ({ default: api }));
+vi.mock('../src/context/AuthContext.jsx', async () => {
+  const h = await import('./helpers.jsx');
+  return { useAuth: () => h.auth, AuthProvider: ({ children }) => children };
+});
+
+const { default: Dashboard } = await import('../src/pages/Dashboard.jsx');
+const { default: SubjectPage } = await import('../src/pages/SubjectPage.jsx');
+const { default: CategoryPage } = await import('../src/pages/CategoryPage.jsx');
+const { default: RevisionPage } = await import('../src/pages/RevisionPage.jsx');
+const { default: TasksPage } = await import('../src/pages/TasksPage.jsx');
+const { default: Login } = await import('../src/pages/Login.jsx');
+const { default: Register } = await import('../src/pages/Register.jsx');
+
+beforeEach(() => {
+  Object.values(api).forEach((f) => f.mockReset());
+  resetAuth();
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+});
+
+// ---------------------------------------------------------------- Dashboard
+
+describe('Dashboard', () => {
+  const subjects = [
+    { id: 's1', name: 'DSA' },
+    { id: 's2', name: 'OS' },
+  ];
+
+  it('lists subjects with links to their pages and shows the signed-in user', async () => {
+    api.get.mockResolvedValue({ data: subjects });
+    renderAt(<Dashboard />, { path: '/dashboard', route: '/dashboard' });
+
+    expect(await screen.findByText('DSA')).toBeInTheDocument();
+    expect(screen.getByText('DSA').closest('a')).toHaveAttribute('href', '/subjects/s1');
+    expect(screen.getByText('maansi@test.dev')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/subjects');
+  });
+
+  it('shows an empty state and a load error', async () => {
+    api.get.mockResolvedValueOnce({ data: [] });
+    const { unmount } = renderAt(<Dashboard />);
+    expect(await screen.findByText(/No subjects yet/)).toBeInTheDocument();
+    unmount();
+
+    api.get.mockRejectedValueOnce(apiError(500, 'Internal server error'));
+    renderAt(<Dashboard />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
+  });
+
+  it('creates a subject', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockResolvedValue({ data: { id: 's9', name: 'Networks' } });
+    renderAt(<Dashboard />);
+    await screen.findByText(/No subjects yet/);
+
+    await user.type(screen.getByLabelText('New subject name'), 'Networks');
+    await user.click(screen.getByRole('button', { name: /Add Subject/ }));
+
+    expect(api.post).toHaveBeenCalledWith('/subjects', { name: 'Networks' });
+    expect(await screen.findByText('Networks')).toBeInTheDocument();
+    expect(screen.getByLabelText('New subject name')).toHaveValue('');
+  });
+
+  it('surfaces a duplicate-subject error from the API', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: subjects });
+    api.post.mockRejectedValue(apiError(409, 'Subject already exists'));
+    renderAt(<Dashboard />);
+    await screen.findByText('DSA');
+
+    await user.type(screen.getByLabelText('New subject name'), 'DSA');
+    await user.click(screen.getByRole('button', { name: /Add Subject/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Subject already exists');
+  });
+
+  it('renames a subject', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: subjects });
+    api.patch.mockResolvedValue({ data: { id: 's1', name: 'Algorithms' } });
+    renderAt(<Dashboard />);
+    await screen.findByText('DSA');
+
+    await user.click(screen.getAllByRole('button', { name: /Rename/ })[0]);
+    const input = screen.getByLabelText('Subject name');
+    await user.clear(input);
+    await user.type(input, 'Algorithms');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(api.patch).toHaveBeenCalledWith('/subjects/s1', { name: 'Algorithms' });
+    expect(await screen.findByText('Algorithms')).toBeInTheDocument();
+    expect(screen.queryByText('DSA')).not.toBeInTheDocument();
+  });
+
+  it('deletes a subject only after confirmation', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: subjects });
+    api.delete.mockResolvedValue({});
+    renderAt(<Dashboard />);
+    await screen.findByText('DSA');
+
+    window.confirm.mockReturnValueOnce(false);
+    await user.click(screen.getAllByRole('button', { name: /Delete/ })[0]);
+    expect(api.delete).not.toHaveBeenCalled();
+
+    await user.click(screen.getAllByRole('button', { name: /Delete/ })[0]);
+    expect(api.delete).toHaveBeenCalledWith('/subjects/s1');
+    await waitFor(() => expect(screen.queryByText('DSA')).not.toBeInTheDocument());
+  });
+
+  it('keyword search hits /search and shows where each result lives', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (url) =>
+      url === '/subjects'
+        ? { data: subjects }
+        : { data: [{ id: 'r1', title: 'Deadlock notes', topic: 'OS', categoryId: 'c7', category: { name: 'pdf', subject: { name: 'OS' } } }] },
+    );
+    renderAt(<Dashboard />);
+    await screen.findByText('DSA');
+
+    await user.type(screen.getByLabelText('Search all resources'), 'dead lock');
+    expect(await screen.findByText('Deadlock notes')).toBeInTheDocument();
+    expect(api.get).toHaveBeenLastCalledWith('/search?q=dead%20lock');
+    expect(screen.getByText('OS → pdf')).toBeInTheDocument();
+    expect(screen.getByText('Deadlock notes').closest('a')).toHaveAttribute('href', '/categories/c7');
+    expect(screen.getByText('1 result')).toBeInTheDocument();
+  });
+
+  it('"By meaning" hits /search/semantic and shows the matching snippet', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (url) =>
+      url === '/subjects'
+        ? { data: subjects }
+        : { data: [{ id: 'r1', title: 'Deadlock', topic: null, categoryId: 'c7', categoryName: 'notes', subjectName: 'OS', matchedChunk: 'Circular wait is one of the four conditions.' }] },
+    );
+    renderAt(<Dashboard />);
+    await screen.findByText('DSA');
+
+    await user.click(screen.getByRole('button', { name: 'By meaning' }));
+    await user.type(screen.getByLabelText('Search all resources'), 'cycle of waiting');
+    expect(await screen.findByText(/Circular wait is one of/)).toBeInTheDocument();
+    expect(api.get).toHaveBeenLastCalledWith('/search/semantic?q=cycle%20of%20waiting');
+    expect(screen.getByText('OS → notes')).toBeInTheDocument();
+  });
+
+  it('shows search failures and clears results when the box is emptied', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (url) => {
+      if (url === '/subjects') return { data: subjects };
+      throw apiError(503, 'Semantic search is temporarily unavailable');
+    });
+    renderAt(<Dashboard />);
+    await screen.findByText('DSA');
+
+    await user.click(screen.getByRole('button', { name: 'By meaning' }));
+    await user.type(screen.getByLabelText('Search all resources'), 'x');
+    expect(await screen.findByText('Semantic search is temporarily unavailable')).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText('Search all resources'));
+    await waitFor(() => expect(screen.queryByText('Semantic search is temporarily unavailable')).not.toBeInTheDocument());
+  });
+
+  it('logs out via the navbar', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    renderAt(<Dashboard />);
+    await user.click(screen.getByRole('button', { name: /Logout/ }));
+    expect(auth.logout).toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------- SubjectPage
+
+describe('SubjectPage', () => {
+  const path = '/subjects/s1';
+  const route = '/subjects/:subjectId';
+
+  it('lists, creates, renames and deletes categories using subject-scoped URLs', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [{ id: 'c1', name: 'pdf' }] });
+    api.post.mockResolvedValue({ data: { id: 'c2', name: 'links' } });
+    api.patch.mockResolvedValue({ data: { id: 'c1', name: 'papers' } });
+    api.delete.mockResolvedValue({});
+    renderAt(<SubjectPage />, { path, route });
+
+    expect(await screen.findByText('pdf')).toHaveAttribute('href', '/categories/c1');
+    expect(api.get).toHaveBeenCalledWith('/subjects/s1/categories');
+
+    await user.type(screen.getByLabelText('New category name'), 'links');
+    await user.click(screen.getByRole('button', { name: /Add/ }));
+    expect(api.post).toHaveBeenCalledWith('/subjects/s1/categories', { name: 'links' });
+    expect(await screen.findByText('links')).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: /Rename/ })[0]);
+    const input = screen.getByLabelText('Category name');
+    await user.clear(input);
+    await user.type(input, 'papers');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.patch).toHaveBeenCalledWith('/subjects/s1/categories/c1', { name: 'papers' });
+    expect(await screen.findByText('papers')).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: /Delete/ })[0]);
+    expect(api.delete).toHaveBeenCalledWith('/subjects/s1/categories/c1');
+    await waitFor(() => expect(screen.queryByText('papers')).not.toBeInTheDocument());
+  });
+
+  it('shows the API error when creation fails', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockRejectedValue(apiError(409, 'Category already exists'));
+    renderAt(<SubjectPage />, { path, route });
+    await screen.findByText(/No categories yet/);
+    await user.type(screen.getByLabelText('New category name'), 'pdf');
+    await user.click(screen.getByRole('button', { name: /Add/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Category already exists');
+  });
+});
+
+// ---------------------------------------------------------------- CategoryPage
+
+describe('CategoryPage', () => {
+  const path = '/categories/c1';
+  const route = '/categories/:categoryId';
+  const note = { id: 'r1', title: 'Two pointers', topic: 'arrays', content: 'Use two indices.', url: null, fileUrl: null, mimeType: null, summary: null, dateRevised: null, nextReviewDate: null };
+  const pdf = { id: 'r2', title: 'OS notes', topic: 'Deadlock', content: null, url: null, fileUrl: 'https://x/f.pdf?token=a', fileName: 'f.pdf', mimeType: 'application/pdf', summary: 'About deadlock.', dateRevised: null, nextReviewDate: null };
+  const img = { id: 'r3', title: 'Diagram', topic: null, content: null, url: 'https://example.com', fileUrl: 'https://x/d.png?token=b', fileName: 'd.png', mimeType: 'image/png', summary: null, dateRevised: null, nextReviewDate: null };
+
+  it('renders notes, PDFs, images and links with the right controls', async () => {
+    api.get.mockResolvedValue({ data: [note, pdf, img] });
+    renderAt(<CategoryPage />, { path, route });
+
+    expect(await screen.findByText('Two pointers')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/categories/c1/resources');
+    expect(screen.getByText('Use two indices.')).toBeInTheDocument();
+    expect(screen.getByText('About deadlock.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'f.pdf' })).toHaveAttribute('href', 'https://x/f.pdf?token=a');
+    expect(screen.getByAltText('Diagram')).toHaveAttribute('src', 'https://x/d.png?token=b');
+    expect(screen.getByRole('link', { name: 'https://example.com' })).toHaveAttribute('target', '_blank');
+    // Summary button only exists for PDFs, and says Re-summarize once a summary exists
+    expect(screen.getAllByRole('button', { name: /summar/i })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Re-summarize/ })).toBeInTheDocument();
+  });
+
+  it('filters by title or topic', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [note, pdf] });
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('Two pointers');
+
+    await user.type(screen.getByLabelText('Filter resources'), 'deadlock');
+    expect(screen.queryByText('Two pointers')).not.toBeInTheDocument();
+    expect(screen.getByText('OS notes')).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText('Filter resources'));
+    await user.type(screen.getByLabelText('Filter resources'), 'zzz');
+    expect(screen.getByText('No matches')).toBeInTheDocument();
+  });
+
+  it('uploads a file as multipart form data to the category endpoint', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockResolvedValue({ data: {} });
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('No resources yet');
+
+    await user.click(screen.getByRole('button', { name: /Add Resource/ }));
+    await user.type(screen.getByLabelText('Title'), 'Lecture 3');
+    await user.type(screen.getByLabelText('URL'), 'github.com/x');
+    const file = new File(['%PDF-1.4'], 'lecture3.pdf', { type: 'application/pdf' });
+    await user.upload(screen.getByLabelText('File'), file);
+    expect(screen.getByText('lecture3.pdf')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add Resource' }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    const [url, body] = api.post.mock.calls[0];
+    expect(url).toBe('/categories/c1/resources');
+    expect(body).toBeInstanceOf(FormData);
+    expect(body.get('title')).toBe('Lecture 3');
+    expect(body.get('url')).toBe('github.com/x');
+    expect(body.get('file').name).toBe('lecture3.pdf');
+    expect(api.get).toHaveBeenCalledTimes(2); // list is re-fetched after saving
+    await waitFor(() => expect(screen.queryByLabelText('Title')).not.toBeInTheDocument());
+  });
+
+  it('validates the title and shows server errors inside the form', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockRejectedValue(apiError(413, 'File is too large. Maximum size is 50MB.'));
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('No resources yet');
+
+    await user.click(screen.getByRole('button', { name: /Add Resource/ }));
+    await user.click(screen.getByRole('button', { name: 'Add Resource' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Title is required');
+    expect(api.post).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText('Title'), 'Big');
+    await user.click(screen.getByRole('button', { name: 'Add Resource' }));
+    expect(await screen.findByText(/Maximum size is 50MB/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Title')).toHaveValue('Big'); // form kept so nothing is lost
+  });
+
+  it('edits a resource via PATCH and hides the file picker while editing', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [note] });
+    api.patch.mockResolvedValue({ data: {} });
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('Two pointers');
+
+    await user.click(screen.getByRole('button', { name: /Edit/ }));
+    expect(screen.getByLabelText('Title')).toHaveValue('Two pointers');
+    expect(screen.getByLabelText('Topic')).toHaveValue('arrays');
+    expect(screen.queryByLabelText('File')).not.toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText('Title'));
+    await user.type(screen.getByLabelText('Title'), 'Sliding window');
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    expect(api.patch.mock.calls[0][0]).toBe('/categories/c1/resources/r1');
+    expect(api.patch.mock.calls[0][1]).toMatchObject({ title: 'Sliding window', topic: 'arrays' });
+  });
+
+  it('deletes after confirmation', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [note] });
+    api.delete.mockResolvedValue({});
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('Two pointers');
+
+    await user.click(screen.getByRole('button', { name: /Delete/ }));
+    expect(api.delete).toHaveBeenCalledWith('/categories/c1/resources/r1');
+    await waitFor(() => expect(screen.queryByText('Two pointers')).not.toBeInTheDocument());
+  });
+
+  it('rating recall posts to the rate endpoint, closes the panel and updates the review label', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [note] });
+    const future = new Date(Date.now() + 3 * 86400000).toISOString();
+    api.post.mockResolvedValue({ data: { ...note, dateRevised: new Date().toISOString(), nextReviewDate: future } });
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('Two pointers');
+    expect(screen.getByText('not reviewed yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Again' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Rate recall/ }));
+    for (const label of ['Again', 'Hard', 'Good', 'Easy']) expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/r1/rate', { rating: 'good' });
+    expect(await screen.findByText('next review in 3 days')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Again' })).not.toBeInTheDocument();
+    expect(api.patch).not.toHaveBeenCalled(); // the old dateRevised PATCH is gone
+  });
+
+  it('shows "due now" for overdue items and an error if rating fails', async () => {
+    const user = userEvent.setup();
+    const overdue = { ...note, dateRevised: '2026-01-01T00:00:00Z', nextReviewDate: '2026-01-02T00:00:00Z' };
+    api.get.mockResolvedValue({ data: [overdue] });
+    api.post.mockRejectedValue(apiError(500, 'Internal server error'));
+    renderAt(<CategoryPage />, { path, route });
+    expect(await screen.findByText('due now')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Rate recall/ }));
+    await user.click(screen.getByRole('button', { name: 'Easy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
+  });
+
+  it('restricts the file picker to supported types and explains rejected uploads', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockRejectedValue(apiError(415, 'File type ".exe" is not supported. Allowed: pdf, png.'));
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('No resources yet');
+    await user.click(screen.getByRole('button', { name: /Add Resource/ }));
+
+    const input = screen.getByLabelText('File');
+    expect(input.getAttribute('accept')).toContain('.pdf');
+    expect(input.getAttribute('accept')).not.toContain('.exe');
+
+    await user.type(screen.getByLabelText('Title'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Add Resource' }));
+    expect(await screen.findByText(/is not supported/)).toBeInTheDocument();
+  });
+
+  it('explains a rate-limit response', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockRejectedValue(apiError(429, 'Too many requests. Please slow down and try again shortly.'));
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('No resources yet');
+    await user.click(screen.getByRole('button', { name: /Add Resource/ }));
+    await user.type(screen.getByLabelText('Title'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Add Resource' }));
+    expect(await screen.findByText(/Too many requests/)).toBeInTheDocument();
+  });
+
+  it('generates a summary for a PDF and shows failures readably', async () => {
+    const user = userEvent.setup();
+    const bare = { ...pdf, summary: null };
+    api.get.mockResolvedValue({ data: [bare] });
+    api.post.mockRejectedValueOnce(apiError(422, 'This file has little or no extractable text (likely a scanned or image-based PDF).'));
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('OS notes');
+
+    await user.click(screen.getByRole('button', { name: 'Get summary' }));
+    expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/r2/summarize');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/little or no extractable text/);
+
+    api.post.mockRejectedValueOnce(apiError(429, 'Daily AI limit reached. It resets at midnight UTC.'));
+    await user.click(screen.getByRole('button', { name: 'Get summary' }));
+    expect(await screen.findByText(/Daily AI limit reached/)).toBeInTheDocument();
+
+    api.post.mockResolvedValueOnce({ data: { ...bare, summary: 'Fresh summary.' } });
+    await user.click(screen.getByRole('button', { name: 'Get summary' }));
+    expect(await screen.findByText('Fresh summary.')).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------- RevisionPage
+
+describe('RevisionPage', () => {
+  const item = (id, title, categoryId = 'c1') => ({
+    id, title, topic: 'graphs', categoryId, content: null, url: null, fileUrl: null, summary: null,
+    category: { name: 'notes', subject: { name: 'DSA' } },
+  });
+
+  it('shows the due queue with where each item lives', async () => {
+    api.get.mockResolvedValue({ data: [item('r1', 'BFS'), item('r2', 'DFS')] });
+    renderAt(<RevisionPage />);
+    expect(await screen.findByText('BFS')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/revision');
+    expect(screen.getByText('2 resources due', { exact: false })).toBeInTheDocument();
+    expect(screen.getAllByText('DSA → notes')).toHaveLength(2);
+  });
+
+  it('rating posts to the resource\'s REAL category path and removes it from the queue', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [item('r1', 'BFS', 'cat-42'), item('r2', 'DFS', 'cat-43')] });
+    api.post.mockResolvedValue({ data: {} });
+    renderAt(<RevisionPage />);
+    await screen.findByText('BFS');
+
+    const card = screen.getByText('BFS').closest('.resource-card');
+    await user.click(within(card).getByRole('button', { name: 'Good' }));
+
+    expect(api.post).toHaveBeenCalledWith('/categories/cat-42/resources/r1/rate', { rating: 'good' });
+    await waitFor(() => expect(screen.queryByText('BFS')).not.toBeInTheDocument());
+    expect(screen.getByText('DFS')).toBeInTheDocument();
+  });
+
+  it('offers all four ratings and sends each one correctly', async () => {
+    const user = userEvent.setup();
+    for (const [label, rating] of [['Again', 'again'], ['Hard', 'hard'], ['Good', 'good'], ['Easy', 'easy']]) {
+      api.post.mockReset();
+      api.get.mockResolvedValue({ data: [item('r1', 'BFS')] });
+      api.post.mockResolvedValue({ data: {} });
+      const { unmount } = renderAt(<RevisionPage />);
+      await screen.findByText('BFS');
+      await user.click(screen.getByRole('button', { name: label }));
+      expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/r1/rate', { rating });
+      unmount();
+    }
+  });
+
+  it('keeps the item and shows an error if rating fails', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [item('r1', 'BFS')] });
+    api.post.mockRejectedValue(apiError(500, 'Internal server error'));
+    renderAt(<RevisionPage />);
+    await screen.findByText('BFS');
+    await user.click(screen.getByRole('button', { name: 'Easy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
+    expect(screen.getByText('BFS')).toBeInTheDocument();
+  });
+
+  it('celebrates an empty queue', async () => {
+    api.get.mockResolvedValue({ data: [] });
+    renderAt(<RevisionPage />);
+    expect(await screen.findByText('All caught up')).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------- TasksPage
+
+describe('TasksPage', () => {
+  const tasks = [
+    { id: 't1', title: 'Revise graphs', date: '2026-03-04T00:00:00.000Z', completed: false },
+    { id: 't2', title: 'Mock interview', date: '2026-03-04T00:00:00.000Z', completed: true },
+    { id: 't3', title: 'DP practice', date: '2026-03-05T00:00:00.000Z', completed: false },
+  ];
+
+  it('groups tasks by day and shows progress', async () => {
+    api.get.mockResolvedValue({ data: tasks });
+    renderAt(<TasksPage />);
+    expect(await screen.findByText('Revise graphs')).toBeInTheDocument();
+    expect(screen.getByText('1 of 3 done')).toBeInTheDocument();
+    expect(document.querySelectorAll('.day-heading')).toHaveLength(2);
+    expect(screen.getByLabelText('Mark "Mock interview" done')).toBeChecked();
+    expect(screen.getByText('Mock interview')).toHaveClass('done');
+  });
+
+  it('adds a task for the chosen date', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockResolvedValue({ data: { id: 't9', title: 'System design', date: '2026-04-01T00:00:00.000Z', completed: false } });
+    renderAt(<TasksPage />);
+    await screen.findByText(/No tasks yet/);
+
+    await user.type(screen.getByLabelText('Task title'), 'System design');
+    const date = screen.getByLabelText('Task date');
+    await user.clear(date);
+    await user.type(date, '2026-04-01');
+    await user.click(screen.getByRole('button', { name: /Add Task/ }));
+
+    expect(api.post).toHaveBeenCalledWith('/tasks', { title: 'System design', date: '2026-04-01' });
+    expect(await screen.findByText('System design')).toBeInTheDocument();
+    expect(screen.getByLabelText('Task title')).toHaveValue('');
+  });
+
+  it('toggles and deletes', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: tasks });
+    api.patch.mockResolvedValue({ data: { ...tasks[0], completed: true } });
+    api.delete.mockResolvedValue({});
+    renderAt(<TasksPage />);
+    await screen.findByText('Revise graphs');
+
+    await user.click(screen.getByLabelText('Mark "Revise graphs" done'));
+    expect(api.patch).toHaveBeenCalledWith('/tasks/t1/toggle');
+    await waitFor(() => expect(screen.getByLabelText('Mark "Revise graphs" done')).toBeChecked());
+
+    await user.click(screen.getByLabelText('Delete "DP practice"'));
+    expect(api.delete).toHaveBeenCalledWith('/tasks/t3');
+    await waitFor(() => expect(screen.queryByText('DP practice')).not.toBeInTheDocument());
+  });
+
+  it('reports API errors', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockRejectedValue(apiError(400, 'A valid date is required'));
+    renderAt(<TasksPage />);
+    await screen.findByText(/No tasks yet/);
+    await user.type(screen.getByLabelText('Task title'), 'x');
+    await user.click(screen.getByRole('button', { name: /Add Task/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('A valid date is required');
+  });
+});
+
+// ---------------------------------------------------------------- Login / Register
+
+describe('Login', () => {
+  it('logs in and goes to the dashboard', async () => {
+    const user = userEvent.setup();
+    auth.login.mockResolvedValue();
+    renderAt(<Login />, { path: '/login', route: '/login' });
+
+    await user.type(screen.getByLabelText('Email'), '  maansi@test.dev ');
+    await user.type(screen.getByLabelText('Password'), 'secret1');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+
+    expect(auth.login).toHaveBeenCalledWith('maansi@test.dev', 'secret1');
+    expect(await screen.findByTestId('elsewhere')).toBeInTheDocument(); // navigated to /dashboard
+  });
+
+  it('shows the error and stays on the page when login fails', async () => {
+    const user = userEvent.setup();
+    auth.login.mockRejectedValue(new Error('Invalid login credentials'));
+    renderAt(<Login />, { path: '/login', route: '/login' });
+    await user.type(screen.getByLabelText('Email'), 'a@b.co');
+    await user.type(screen.getByLabelText('Password'), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid login credentials');
+    expect(screen.queryByTestId('elsewhere')).not.toBeInTheDocument();
+  });
+});
+
+describe('Register', () => {
+  it('enforces a minimum password length client-side', async () => {
+    const user = userEvent.setup();
+    renderAt(<Register />, { path: '/register', route: '/register' });
+    await user.type(screen.getByLabelText('Email'), 'a@b.co');
+    await user.type(screen.getByLabelText('Password'), '123');
+    await user.click(screen.getByRole('button', { name: 'Register' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('at least 6 characters');
+    expect(auth.register).not.toHaveBeenCalled();
+  });
+
+  it('tells the user to confirm their email when the project requires it', async () => {
+    const user = userEvent.setup();
+    auth.register.mockResolvedValue({ needsConfirmation: true });
+    renderAt(<Register />, { path: '/register', route: '/register' });
+    await user.type(screen.getByLabelText('Email'), 'a@b.co');
+    await user.type(screen.getByLabelText('Password'), 'secret1');
+    await user.click(screen.getByRole('button', { name: 'Register' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/Check your email/);
+  });
+
+  it('goes straight to the dashboard when confirmation is off', async () => {
+    const user = userEvent.setup();
+    auth.register.mockResolvedValue({ needsConfirmation: false });
+    renderAt(<Register />, { path: '/register', route: '/register' });
+    await user.type(screen.getByLabelText('Email'), 'a@b.co');
+    await user.type(screen.getByLabelText('Password'), 'secret1');
+    await user.click(screen.getByRole('button', { name: 'Register' }));
+    expect(await screen.findByTestId('elsewhere')).toBeInTheDocument();
+  });
+
+  it('shows Supabase errors such as an existing account', async () => {
+    const user = userEvent.setup();
+    auth.register.mockRejectedValue(new Error('User already registered'));
+    renderAt(<Register />, { path: '/register', route: '/register' });
+    await user.type(screen.getByLabelText('Email'), 'a@b.co');
+    await user.type(screen.getByLabelText('Password'), 'secret1');
+    await user.click(screen.getByRole('button', { name: 'Register' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('User already registered');
+  });
+});

@@ -1,0 +1,289 @@
+import prisma from '../lib/prisma.js';
+import { uploadFile, deleteFile, downloadFile, signUrl, SIGNED_URL_TTL_SECONDS } from '../lib/storage.js';
+import { buildStorageKey, decodeFileName } from '../lib/storageKey.js';
+import { validateUpload } from '../lib/fileValidation.js';
+import { presentResources } from '../lib/presenter.js';
+import { extractPdfText } from '../lib/ai.js';
+import { computeNextSchedule, RATINGS } from '../lib/scheduler.js';
+import { str, normalizeUrl } from '../lib/http.js';
+import { summarize, AiQuotaError } from '../services/aiService.js';
+import {
+  indexResource,
+  runInBackground,
+  semanticSearch as runSemanticSearch,
+  textForResource,
+} from '../services/indexService.js';
+
+const ownedCategory = (req) =>
+  prisma.category.findFirst({
+    where: { id: req.params.categoryId, subject: { userId: req.user.id } },
+  });
+
+const ownedResource = (req) =>
+  prisma.resource.findFirst({
+    where: { id: req.params.id, category: { subject: { userId: req.user.id } } },
+  });
+
+const aiQuota = (res) => res.fail(429, 'Daily AI limit reached. It resets at midnight UTC.', 'AI_QUOTA_EXCEEDED');
+const aiDown = (res) => res.fail(503, 'The AI service is unavailable right now. Please try again later.', 'AI_UNAVAILABLE');
+
+// ---------------------------------------------------------------- list / create
+
+export async function getResources(req, res) {
+  if (!(await ownedCategory(req))) return res.fail(404, 'Category not found');
+
+  const resources = await prisma.resource.findMany({
+    where: { categoryId: req.params.categoryId },
+    orderBy: { createdAt: 'desc' },
+  });
+  res.json(await presentResources(resources));
+}
+
+export async function createResource(req, res) {
+  const body = req.body || {};
+  const title = str(body.title);
+  if (!title) return res.fail(400, 'Title required');
+  if (title.length > 200) return res.fail(400, 'Title must be 200 characters or fewer');
+
+  const url = normalizeUrl(body.url);
+  if (url.error) return res.fail(400, url.error);
+
+  if (!(await ownedCategory(req))) return res.fail(404, 'Category not found');
+
+  let topic = str(body.topic) || null;
+  const content = str(body.content) || null;
+  const fileData = {};
+  let storageKey = null;
+  let pdfText = null;
+
+  if (req.file) {
+    // Validate BEFORE anything is stored: allowlisted extension + matching magic bytes.
+    const check = validateUpload(req.file);
+    if (!check.ok) return res.fail(415, check.error);
+
+    storageKey = buildStorageKey(req.file.originalname);
+    try {
+      await uploadFile(req.file.buffer, storageKey, check.mime);
+    } catch (err) {
+      console.error('Storage upload failed:', err.message);
+      return res.fail(500, 'File upload failed');
+    }
+    fileData.storageKey = storageKey;
+    fileData.fileName = decodeFileName(req.file.originalname);
+    fileData.fileSize = req.file.size;
+    fileData.mimeType = check.mime; // from our table, never from the client
+
+    if (check.mime === 'application/pdf') {
+      pdfText = await extractPdfText(req.file.buffer);
+      try {
+        const ai = await summarize(req.user.id, pdfText);
+        if (ai.summary) fileData.summary = ai.summary;
+        if (ai.topic && !topic) topic = ai.topic; // never override what the user typed
+      } catch (err) {
+        if (!(err instanceof AiQuotaError)) throw err;
+        console.warn(`AI quota reached for ${req.user.id}; saving without a summary`);
+      }
+    }
+  }
+
+  let resource;
+  try {
+    resource = await prisma.resource.create({
+      data: { title, topic, content, url: url.value, categoryId: req.params.categoryId, ...fileData },
+    });
+  } catch (err) {
+    if (storageKey) await deleteFile(storageKey).catch(() => {}); // don't leave an orphan file
+    console.error('Resource creation failed:', err.message);
+    return res.fail(500, 'Failed to create resource');
+  }
+
+  res.status(201).json(await presentResources(resource));
+
+  // Semantic indexing runs after the response so uploads stay fast.
+  const indexText = pdfText && pdfText.trim() ? pdfText : textForResource(resource);
+  if (indexText.trim()) runInBackground(indexResource(resource.id, indexText, req.user.id), 'Indexing');
+}
+
+// ---------------------------------------------------------------- update / delete
+
+export async function updateResource(req, res) {
+  const existing = await ownedResource(req);
+  if (!existing) return res.fail(404, 'Not found');
+
+  const body = req.body || {};
+  if (body.dateRevised !== undefined || body.nextReviewDate !== undefined) {
+    return res.fail(400, 'Revision dates are managed by spaced repetition. Rate the resource instead.');
+  }
+
+  const data = {};
+  if (body.title !== undefined) {
+    const title = str(body.title);
+    if (!title) return res.fail(400, 'Title cannot be empty');
+    data.title = title;
+  }
+  if (body.topic !== undefined) data.topic = str(body.topic) || null;
+  if (body.content !== undefined) data.content = str(body.content) || null;
+  if (body.url !== undefined) {
+    const url = normalizeUrl(body.url);
+    if (url.error) return res.fail(400, url.error);
+    data.url = url.value;
+  }
+
+  const updated = await prisma.resource.update({ where: { id: existing.id }, data });
+  res.json(await presentResources(updated));
+
+  // Note/link resources are indexed from their own text, so keep that in sync.
+  const textChanged = ['title', 'topic', 'content'].some((k) => data[k] !== undefined);
+  if (!existing.storageKey && textChanged) {
+    runInBackground(indexResource(updated.id, textForResource(updated), req.user.id), 'Re-indexing');
+  }
+}
+
+export async function deleteResource(req, res) {
+  const resource = await ownedResource(req);
+  if (!resource) return res.fail(404, 'Not found');
+
+  await prisma.resource.delete({ where: { id: resource.id } });
+  if (resource.storageKey) {
+    await deleteFile(resource.storageKey).catch((err) => console.error('Storage cleanup failed:', err.message));
+  }
+  res.status(204).send();
+}
+
+// ---------------------------------------------------------------- file access
+
+// Ownership is verified first; only then is a short-lived signed URL issued.
+export async function getFileUrl(req, res) {
+  const resource = await ownedResource(req);
+  if (!resource) return res.fail(404, 'Not found');
+  if (!resource.storageKey) return res.fail(404, 'This resource has no file');
+
+  try {
+    const url = await signUrl(resource.storageKey);
+    if (!url) throw new Error('no URL returned');
+    res.json({ url, expiresIn: SIGNED_URL_TTL_SECONDS });
+  } catch (err) {
+    console.error('Signing failed:', err.message);
+    res.fail(502, 'Could not create a download link for this file');
+  }
+}
+
+// ---------------------------------------------------------------- AI summary
+
+export async function summarizeResource(req, res) {
+  const resource = await ownedResource(req);
+  if (!resource) return res.fail(404, 'Not found');
+
+  if (!resource.storageKey || resource.mimeType !== 'application/pdf') {
+    return res.fail(400, 'Only PDF resources can be summarized');
+  }
+
+  let buffer;
+  try {
+    buffer = await downloadFile(resource.storageKey);
+  } catch (err) {
+    console.error('Download failed:', err.message);
+    return res.fail(502, 'Could not read the file from storage');
+  }
+
+  const text = await extractPdfText(buffer);
+  if (!text || text.trim().length < 50) {
+    return res.fail(422, 'This file has little or no extractable text (likely a scanned or image-based PDF).');
+  }
+
+  let ai;
+  try {
+    ai = await summarize(req.user.id, text);
+  } catch (err) {
+    if (err instanceof AiQuotaError) return aiQuota(res);
+    throw err;
+  }
+  if (ai.status === 'unavailable') return aiDown(res);
+  if (!ai.summary) return res.fail(422, 'Could not generate a summary for this file');
+
+  const data = { summary: ai.summary };
+  if (ai.topic && !resource.topic) data.topic = ai.topic;
+  const updated = await prisma.resource.update({ where: { id: resource.id }, data });
+  res.json(await presentResources(updated));
+
+  // Also (re)build the semantic index; fixes PDFs uploaded while embeddings were unavailable.
+  runInBackground(indexResource(resource.id, text, req.user.id), 'Indexing');
+}
+
+// ---------------------------------------------------------------- spaced repetition
+
+// The ONLY place dateRevised changes, always together with nextReviewDate
+// (the database enforces that the two are set or null together).
+export async function rateResource(req, res) {
+  const { rating } = req.body || {};
+  if (!RATINGS.includes(rating)) {
+    return res.fail(400, `Rating must be one of: ${RATINGS.join(', ')}`);
+  }
+
+  const resource = await ownedResource(req);
+  if (!resource) return res.fail(404, 'Not found');
+
+  const now = new Date();
+  const next = computeNextSchedule({
+    rating,
+    easeFactor: resource.easeFactor,
+    intervalDays: resource.intervalDays,
+    now,
+  });
+
+  const updated = await prisma.resource.update({
+    where: { id: resource.id },
+    data: { ...next, dateRevised: now },
+  });
+  res.json(await presentResources(updated));
+}
+
+export async function getRevisionQueue(req, res) {
+  const resources = await prisma.resource.findMany({
+    where: {
+      category: { subject: { userId: req.user.id } },
+      OR: [{ nextReviewDate: null }, { nextReviewDate: { lte: new Date() } }],
+    },
+    include: { category: { include: { subject: true } } },
+    // Postgres sorts NULLs last on ASC, so order explicitly: never-scheduled first.
+    orderBy: [{ nextReviewDate: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
+  });
+  res.json(await presentResources(resources));
+}
+
+// ---------------------------------------------------------------- search
+
+export async function searchResources(req, res) {
+  const q = str(req.query.q);
+  if (!q) return res.json([]);
+
+  const resources = await prisma.resource.findMany({
+    where: {
+      category: { subject: { userId: req.user.id } },
+      OR: [
+        { title: { contains: q, mode: 'insensitive' } },
+        { topic: { contains: q, mode: 'insensitive' } },
+      ],
+    },
+    include: { category: { include: { subject: true } } },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+  res.json(await presentResources(resources));
+}
+
+export async function semanticSearch(req, res) {
+  const q = str(req.query.q);
+  if (!q) return res.json([]);
+  if (q.length > 500) return res.fail(400, 'Query must be 500 characters or fewer');
+
+  let results;
+  try {
+    results = await runSemanticSearch(req.user.id, q);
+  } catch (err) {
+    if (err instanceof AiQuotaError) return aiQuota(res);
+    throw err;
+  }
+  if (results === null) return aiDown(res);
+  res.json(results);
+}
