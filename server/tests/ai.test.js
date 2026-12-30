@@ -12,9 +12,17 @@ vi.mock('@google/genai', () => ({
   },
 }));
 
-const { parseModelJson, getTopicAndSummary, getEmbeddings, extractPdfText, EMBEDDING_DIM } = await import('../src/lib/ai.js');
+const {
+  parseModelJson,
+  getTopicAndSummary,
+  getVisionTopicSummaryAndText,
+  getEmbeddings,
+  extractPdfText,
+  EMBEDDING_DIM,
+} = await import('../src/lib/ai.js');
 
 beforeEach(() => {
+  process.env.GEMINI_API_KEY = 'test-key';
   generateContent.mockReset();
   embedContent.mockReset();
 });
@@ -67,6 +75,50 @@ describe('getTopicAndSummary', () => {
   it('reports ok:false when the model returns non-JSON', async () => {
     generateContent.mockResolvedValue({ text: 'I cannot do that' });
     expect(await getTopicAndSummary(longText)).toEqual({ ok: false, topic: null, summary: null });
+  });
+});
+
+describe('getVisionTopicSummaryAndText', () => {
+  const img = Buffer.from('fake-png-bytes');
+
+  it('sends base64 inlineData and returns topic, summary, and OCR extractedText', async () => {
+    generateContent.mockResolvedValue({
+      text: JSON.stringify({
+        topic: ' Load Balancing ',
+        summary: 'Diagram showing L7 reverse proxy routing to backend pools.',
+        extractedText: 'Client -> Nginx Reverse Proxy -> App Server 1, App Server 2',
+      }),
+    });
+    const out = await getVisionTopicSummaryAndText(img, 'image/png');
+    expect(out).toEqual({
+      ok: true,
+      topic: 'Load Balancing',
+      summary: 'Diagram showing L7 reverse proxy routing to backend pools.',
+      extractedText: 'Client -> Nginx Reverse Proxy -> App Server 1, App Server 2',
+    });
+    const parts = generateContent.mock.calls[0][0].contents[0].parts;
+    expect(parts[0].inlineData).toEqual({ mimeType: 'image/png', data: img.toString('base64') });
+  });
+
+  it('returns ok:false when Gemini fails or returns non-JSON', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    generateContent.mockRejectedValueOnce(new Error('vision down'));
+    expect(await getVisionTopicSummaryAndText(img, 'image/png')).toEqual({
+      ok: false,
+      topic: null,
+      summary: null,
+      extractedText: null,
+    });
+  });
+
+  it('skips empty or >20MB buffers without calling Gemini', async () => {
+    expect(await getVisionTopicSummaryAndText(Buffer.alloc(0), 'image/png')).toEqual({
+      ok: true,
+      topic: null,
+      summary: null,
+      extractedText: '',
+    });
+    expect(generateContent).not.toHaveBeenCalled();
   });
 });
 

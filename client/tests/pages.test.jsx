@@ -242,9 +242,10 @@ describe('CategoryPage', () => {
     expect(screen.getByRole('link', { name: 'f.pdf' })).toHaveAttribute('href', 'https://x/f.pdf?token=a');
     expect(screen.getByAltText('Diagram')).toHaveAttribute('src', 'https://x/d.png?token=b');
     expect(screen.getByRole('link', { name: 'https://example.com' })).toHaveAttribute('target', '_blank');
-    // Summary button only exists for PDFs, and says Re-summarize once a summary exists
-    expect(screen.getAllByRole('button', { name: /summar/i })).toHaveLength(1);
+    // Summary button exists for all file resources (PDFs, images, docs), and says Re-summarize once a summary exists
+    expect(screen.getAllByRole('button', { name: /summar/i })).toHaveLength(2);
     expect(screen.getByRole('button', { name: /Re-summarize/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Get summary/ })).toBeInTheDocument();
   });
 
   it('filters by title or topic', async () => {

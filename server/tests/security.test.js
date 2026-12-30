@@ -13,6 +13,7 @@ vi.mock('../src/lib/ai.js', async (importOriginal) => {
     getEmbeddings: fake.getEmbeddings,
     getEmbedding: fake.getEmbedding,
     getTopicAndSummary: fake.getTopicAndSummary,
+    getVisionTopicSummaryAndText: fake.getVisionTopicSummaryAndText,
   };
 });
 

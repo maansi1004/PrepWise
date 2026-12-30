@@ -4,6 +4,7 @@ import { GoogleGenAI } from '@google/genai';
 const require = createRequire(import.meta.url);
 
 export const EMBEDDING_DIM = 768;
+export const MAX_VISION_BYTES = 20 * 1024 * 1024; // Gemini inline payload ceiling
 const TEXT_MODEL = () => process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const EMBED_MODEL = () => process.env.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-001';
 
@@ -68,6 +69,55 @@ ${text.slice(0, 6000)}`;
   } catch (err) {
     console.error('AI enrichment failed:', err.message);
     return { ok: false, topic: null, summary: null };
+  }
+}
+
+// Multimodal Vision OCR + summarization for images (diagrams, screenshots, handwritten notes)
+// and scanned/image-based PDFs that lacked a selectable text layer.
+export async function getVisionTopicSummaryAndText(buffer, mimeType) {
+  if (!buffer || buffer.length === 0 || buffer.length > MAX_VISION_BYTES || !mimeType) {
+    return { ok: true, topic: null, summary: null, extractedText: '' };
+  }
+
+  const prompt = `Examine this study file (diagram, screenshot, handwritten notes, or scanned document).
+Respond with ONLY valid JSON, no other text:
+{
+  "topic": "a short 2-4 word topic tag, or null if the file has no meaningful study content",
+  "summary": "a concise 2-3 sentence summary of the concepts, diagram architecture, or notes shown, or null if blank/unreadable",
+  "extractedText": "plain-text transcription of visible text, headings, code, formulas, and diagram labels for search indexing (up to 4000 chars), or empty string if none"
+}`;
+
+  try {
+    const response = await ai().models.generateContent({
+      model: TEXT_MODEL(),
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType, data: buffer.toString('base64') } },
+            { text: prompt },
+          ],
+        },
+      ],
+      config: { responseMimeType: 'application/json' },
+    });
+    const parsed = parseModelJson(response.text);
+    if (!parsed) return { ok: false, topic: null, summary: null, extractedText: null };
+
+    const topic = typeof parsed.topic === 'string' ? parsed.topic.trim().slice(0, 60) : '';
+    const summary = typeof parsed.summary === 'string' ? parsed.summary.trim().slice(0, 600) : '';
+    const extractedText =
+      typeof parsed.extractedText === 'string' ? parsed.extractedText.trim().slice(0, 20000) : '';
+
+    return {
+      ok: true,
+      topic: topic || null,
+      summary: summary || null,
+      extractedText,
+    };
+  } catch (err) {
+    console.error('Vision AI enrichment failed:', err.message);
+    return { ok: false, topic: null, summary: null, extractedText: null };
   }
 }
 

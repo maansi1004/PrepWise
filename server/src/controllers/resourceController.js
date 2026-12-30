@@ -2,11 +2,11 @@ import prisma from '../lib/prisma.js';
 import { uploadFile, deleteFile, downloadFile, signUrl, SIGNED_URL_TTL_SECONDS } from '../lib/storage.js';
 import { buildStorageKey, decodeFileName } from '../lib/storageKey.js';
 import { validateUpload } from '../lib/fileValidation.js';
+import { extractDocumentText } from '../lib/extractText.js';
 import { presentResources } from '../lib/presenter.js';
-import { extractPdfText } from '../lib/ai.js';
 import { computeNextSchedule, RATINGS } from '../lib/scheduler.js';
 import { str, normalizeUrl } from '../lib/http.js';
-import { summarize, AiQuotaError } from '../services/aiService.js';
+import { summarize, analyzeVision, AiQuotaError } from '../services/aiService.js';
 import {
   indexResource,
   runInBackground,
@@ -26,6 +26,13 @@ const ownedResource = (req) =>
 
 const aiQuota = (res) => res.fail(429, 'Daily AI limit reached. It resets at midnight UTC.', 'AI_QUOTA_EXCEEDED');
 const aiDown = (res) => res.fail(503, 'The AI service is unavailable right now. Please try again later.', 'AI_UNAVAILABLE');
+
+function buildIndexText(resource, extractedText) {
+  const meta = textForResource(resource);
+  const body = extractedText?.trim() || '';
+  if (body && meta) return `${meta}\n\n${body}`;
+  return body || meta;
+}
 
 // ---------------------------------------------------------------- list / create
 
@@ -54,7 +61,7 @@ export async function createResource(req, res) {
   const content = str(body.content) || null;
   const fileData = {};
   let storageKey = null;
-  let pdfText = null;
+  let extractedText = '';
 
   if (req.file) {
     // Validate BEFORE anything is stored: allowlisted extension + matching magic bytes.
@@ -73,16 +80,25 @@ export async function createResource(req, res) {
     fileData.fileSize = req.file.size;
     fileData.mimeType = check.mime; // from our table, never from the client
 
-    if (check.mime === 'application/pdf') {
-      pdfText = await extractPdfText(req.file.buffer);
-      try {
-        const ai = await summarize(req.user.id, pdfText);
+    // Extract text from PDFs, DOCX, PPTX, XLSX, TXT, MD, CSV — or fall back to
+    // Gemini Multimodal Vision OCR for images and scanned/image-based PDFs.
+    const extracted = await extractDocumentText(req.file.buffer, check.mime);
+    extractedText = extracted.text || '';
+
+    try {
+      if (extracted.needsVision) {
+        const vision = await analyzeVision(req.user.id, req.file.buffer, check.mime);
+        if (vision.summary) fileData.summary = vision.summary;
+        if (vision.topic && !topic) topic = vision.topic;
+        if (vision.extractedText) extractedText = vision.extractedText;
+      } else if (extractedText.trim().length >= 50) {
+        const ai = await summarize(req.user.id, extractedText);
         if (ai.summary) fileData.summary = ai.summary;
         if (ai.topic && !topic) topic = ai.topic; // never override what the user typed
-      } catch (err) {
-        if (!(err instanceof AiQuotaError)) throw err;
-        console.warn(`AI quota reached for ${req.user.id}; saving without a summary`);
       }
+    } catch (err) {
+      if (!(err instanceof AiQuotaError)) throw err;
+      console.warn(`AI quota reached for ${req.user.id}; saving without a summary`);
     }
   }
 
@@ -100,7 +116,7 @@ export async function createResource(req, res) {
   res.status(201).json(await presentResources(resource));
 
   // Semantic indexing runs after the response so uploads stay fast.
-  const indexText = pdfText && pdfText.trim() ? pdfText : textForResource(resource);
+  const indexText = buildIndexText(resource, extractedText);
   if (indexText.trim()) runInBackground(indexResource(resource.id, indexText, req.user.id), 'Indexing');
 }
 
@@ -174,8 +190,8 @@ export async function summarizeResource(req, res) {
   const resource = await ownedResource(req);
   if (!resource) return res.fail(404, 'Not found');
 
-  if (!resource.storageKey || resource.mimeType !== 'application/pdf') {
-    return res.fail(400, 'Only PDF resources can be summarized');
+  if (!resource.storageKey) {
+    return res.fail(400, 'Only file resources can be summarized');
   }
 
   let buffer;
@@ -186,28 +202,44 @@ export async function summarizeResource(req, res) {
     return res.fail(502, 'Could not read the file from storage');
   }
 
-  const text = await extractPdfText(buffer);
-  if (!text || text.trim().length < 50) {
-    return res.fail(422, 'This file has little or no extractable text (likely a scanned or image-based PDF).');
-  }
-
+  const extracted = await extractDocumentText(buffer, resource.mimeType);
+  let extractedText = extracted.text || '';
   let ai;
-  try {
-    ai = await summarize(req.user.id, text);
-  } catch (err) {
-    if (err instanceof AiQuotaError) return aiQuota(res);
-    throw err;
+
+  if (extracted.needsVision) {
+    try {
+      ai = await analyzeVision(req.user.id, buffer, resource.mimeType);
+    } catch (err) {
+      if (err instanceof AiQuotaError) return aiQuota(res);
+      throw err;
+    }
+    if (ai.status === 'unavailable') return aiDown(res);
+    if (!ai.summary) {
+      return res.fail(422, 'This file has little or no extractable text or visual content to summarize.');
+    }
+    if (ai.extractedText) extractedText = ai.extractedText;
+  } else {
+    if (!extractedText || extractedText.trim().length < 50) {
+      return res.fail(422, 'This file has little or no extractable text to summarize.');
+    }
+    try {
+      ai = await summarize(req.user.id, extractedText);
+    } catch (err) {
+      if (err instanceof AiQuotaError) return aiQuota(res);
+      throw err;
+    }
+    if (ai.status === 'unavailable') return aiDown(res);
+    if (!ai.summary) return res.fail(422, 'Could not generate a summary for this file');
   }
-  if (ai.status === 'unavailable') return aiDown(res);
-  if (!ai.summary) return res.fail(422, 'Could not generate a summary for this file');
 
   const data = { summary: ai.summary };
   if (ai.topic && !resource.topic) data.topic = ai.topic;
   const updated = await prisma.resource.update({ where: { id: resource.id }, data });
   res.json(await presentResources(updated));
 
-  // Also (re)build the semantic index; fixes PDFs uploaded while embeddings were unavailable.
-  runInBackground(indexResource(resource.id, text, req.user.id), 'Indexing');
+  // Also (re)build the semantic index for this file resource.
+  const indexText = buildIndexText(updated, extractedText);
+  if (indexText.trim()) runInBackground(indexResource(resource.id, indexText, req.user.id), 'Indexing');
 }
 
 // ---------------------------------------------------------------- spaced repetition

@@ -50,6 +50,26 @@ export async function summarize(userId, text) {
   return { status: 'ok', topic: result.topic, summary: result.summary };
 }
 
+// Multimodal Vision analysis for images & scanned PDFs (1 quota unit).
+// -> { status: 'ok' | 'no_text' | 'unavailable', topic, summary, extractedText }   (throws AiQuotaError)
+export async function analyzeVision(userId, buffer, mimeType) {
+  if (!buffer || buffer.length === 0 || buffer.length > ai.MAX_VISION_BYTES || !mimeType) {
+    return { status: 'no_text', topic: null, summary: null, extractedText: '' };
+  }
+  await reserve(userId, 1);
+  const result = await ai.getVisionTopicSummaryAndText(buffer, mimeType);
+  if (!result.ok) return { status: 'unavailable', topic: null, summary: null, extractedText: '' };
+  if (!result.summary && !result.extractedText) {
+    return { status: 'no_text', topic: null, summary: null, extractedText: '' };
+  }
+  return {
+    status: 'ok',
+    topic: result.topic,
+    summary: result.summary,
+    extractedText: result.extractedText || '',
+  };
+}
+
 // Returns vectors or throws (AiQuotaError, or Error when the embedding service is down).
 export async function embedDocuments(userId, texts) {
   await reserve(userId, Math.max(1, Math.ceil(texts.length / 50)));

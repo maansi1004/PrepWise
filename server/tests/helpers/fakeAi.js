@@ -1,9 +1,10 @@
 const EMBEDDING_DIM = 768; // must match src/lib/ai.js (not imported: that module is mocked with this file)
 
-export const state = { summaryCalls: 0, embedCalls: 0, embeddingsDown: false, hold: null, held: 0 };
+export const state = { summaryCalls: 0, visionCalls: 0, embedCalls: 0, embeddingsDown: false, hold: null, held: 0 };
 
 export function resetAi() {
   state.summaryCalls = 0;
+  state.visionCalls = 0;
   state.embedCalls = 0;
   state.embeddingsDown = false;
   state.hold = null;
@@ -48,4 +49,20 @@ export async function getTopicAndSummary(text) {
   if (text.includes('AIOUTAGE')) return { ok: false, topic: null, summary: null }; // service failed
   if (text.includes('EMPTYSUMMARY')) return { ok: true, topic: null, summary: null }; // model returned nothing
   return { ok: true, topic: 'Fake Topic', summary: `Summary: ${text.trim().slice(0, 40)}` };
+}
+
+export async function getVisionTopicSummaryAndText(buffer) {
+  state.visionCalls += 1;
+  if (!buffer || buffer.length === 0) return { ok: true, topic: null, summary: null, extractedText: '' };
+  const raw = buffer.toString('latin1');
+  if (raw.includes('AIOUTAGE')) return { ok: false, topic: null, summary: null, extractedText: null };
+  const match = raw.match(/VISION:([^\u0000]+)/);
+  if (!match) return { ok: true, topic: null, summary: null, extractedText: '' };
+  const text = match[1].trim();
+  return {
+    ok: true,
+    topic: 'Visual Topic',
+    summary: `Vision summary: ${text.slice(0, 40)}`,
+    extractedText: text,
+  };
 }

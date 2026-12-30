@@ -6,6 +6,15 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(20)]);
 const GIF = Buffer.from('GIF89a' + 'x'.repeat(20), 'latin1');
 const WEBP = Buffer.from('RIFF\u0000\u0000\u0000\u0000WEBPVP8 ', 'latin1');
+const AVIF = Buffer.from('\u0000\u0000\u0000\u0018ftypavif\u0000\u0000\u0000\u0000mif1avif', 'latin1');
+const BMP = (() => {
+  const b = Buffer.alloc(30);
+  b.write('BM', 0, 'latin1');
+  b.writeUInt32LE(30, 2);
+  b.writeUInt32LE(26, 10);
+  return b;
+})();
+const UTF16LE = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Hello notes', 'utf16le')]);
 const zip = (marker) => Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from(`....${marker}document.xml....`)]);
 
 const check = (originalname, buffer) => validateUpload({ originalname, buffer });
@@ -18,9 +27,12 @@ describe('validateUpload: accepts real files and reports the canonical MIME type
     ['pic.jpeg', JPG, 'image/jpeg'],
     ['anim.gif', GIF, 'image/gif'],
     ['photo.webp', WEBP, 'image/webp'],
+    ['shot.avif', AVIF, 'image/avif'],
+    ['diagram.bmp', BMP, 'image/bmp'],
     ['readme.md', Buffer.from('# Héllo wörld — ünïcode\n'), 'text/markdown'],
     ['data.csv', Buffer.from('a,b\n1,2\n'), 'text/csv'],
     ['todo.txt', Buffer.from('plain text'), 'text/plain'],
+    ['utf16-notes.txt', UTF16LE, 'text/plain'],
     ['essay.docx', zip('word/'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
     ['deck.pptx', zip('ppt/'), 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
     ['sheet.xlsx', zip('xl/'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
@@ -53,9 +65,12 @@ describe('validateUpload: rejects anything that is not what it claims to be', ()
     ['fake.png', makePdf(['a pdf pretending to be a png'])],
     ['fake.jpg', PNG],
     ['fake.gif', JPG],
+    ['fake.avif', PNG],
+    ['fake.bmp', Buffer.from('BM not actually a valid bitmap header at all')],
     ['fake.docx', makePdf(['not a zip'])],
     ['wrongoffice.docx', zip('xl/')],
     ['binary.txt', Buffer.from([0x00, 0x01, 0x02, 0xff, 0xfe])],
+    ['bad-utf16.txt', Buffer.from([0xff, 0xfe, 0x41])],
     ['bad-utf8.md', Buffer.from([0xc3, 0x28, 0xa0, 0xa1])],
   ])('%s: content does not match its extension', (name, buf) => {
     const r = check(name, buf);

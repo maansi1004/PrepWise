@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import {
-  Plus, Pencil, CheckCircle2, Trash2, Sparkles, Inbox, Search, StickyNote, Link2, FileText, Image, Paperclip,
+  Plus, Pencil, CheckCircle2, Trash2, Sparkles, Inbox, Search, StickyNote, Link2, FileText,
+  Image, Paperclip, Presentation, FileSpreadsheet,
 } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
@@ -16,10 +17,20 @@ const RATINGS = [
   ['good', 'Good', 'rate-good'],
   ['easy', 'Easy', 'rate-easy'],
 ];
-const ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.md,.csv,.docx,.pptx,.xlsx';
+const ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.avif,.bmp,.txt,.md,.csv,.docx,.pptx,.xlsx';
 
 function typeOf(r) {
   if (r.mimeType?.startsWith('image/')) return [Image, 'var(--note-lilac)'];
+  if (r.mimeType?.includes('presentation') || r.fileName?.toLowerCase().endsWith('.pptx')) {
+    return [Presentation, 'var(--note-pink)'];
+  }
+  if (
+    r.mimeType?.includes('spreadsheet') ||
+    r.mimeType === 'text/csv' ||
+    /\.(xlsx|csv)$/i.test(r.fileName || '')
+  ) {
+    return [FileSpreadsheet, 'var(--note-green)'];
+  }
   if (r.fileName) return [FileText, 'var(--note-orange)'];
   if (r.url) return [Link2, 'var(--note-blue)'];
   return [StickyNote, 'var(--note-yellow)'];
@@ -146,7 +157,7 @@ export default function CategoryPage() {
       <header className="page-header">
         <h1 className="page-title">Resources</h1>
         <p className="page-subtitle">
-          Notes, reference links, diagrams, and AI-indexed PDFs filed in this category.
+          Notes, links, diagrams, Office docs, and PDFs — all AI-summarized and searchable by meaning.
         </p>
       </header>
 
@@ -182,7 +193,7 @@ export default function CategoryPage() {
           </span>
           <span>
             {resources.length === 0
-              ? 'Clip your first note, link, or PDF index card below.'
+              ? 'Clip your first note, link, image, or document card below.'
               : 'Try a different keyword or clear the filter box.'}
           </span>
         </div>
@@ -223,7 +234,7 @@ export default function CategoryPage() {
                   >
                     <CheckCircle2 size={12} /> Rate recall
                   </button>
-                  {r.mimeType === 'application/pdf' && (
+                  {r.fileName && (
                     <button
                       className="btn btn-ghost btn-sm icon-btn"
                       disabled={summarizingId === r.id}
@@ -281,7 +292,7 @@ export default function CategoryPage() {
               <span className="field-label">Topic Highlight</span>
               <input
                 className="input"
-                placeholder="Blank = AI suggests one for PDFs"
+                placeholder="Blank = AI suggests one from your file"
                 aria-label="Topic"
                 value={form.topic}
                 onChange={setField('topic')}
@@ -314,7 +325,7 @@ export default function CategoryPage() {
               <span>
                 {file
                   ? file.name
-                  : 'Attach a file — PDF, image, docx, pptx, xlsx, txt, md, csv (up to 50MB)'}
+                  : 'Attach a file — PDF, image, docx, pptx, xlsx, txt, md, csv (up to 50MB · AI-indexed)'}
               </span>
               <input
                 type="file"

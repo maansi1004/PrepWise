@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import { makePdf } from './helpers/pdf.js';
+import { makeDocx, makePptx } from './helpers/zip.js';
 import * as fakeStorage from './helpers/fakeStorage.js';
 import * as fakeAi from './helpers/fakeAi.js';
 
@@ -13,6 +14,7 @@ vi.mock('../src/lib/ai.js', async (importOriginal) => {
     getEmbeddings: fake.getEmbeddings,
     getEmbedding: fake.getEmbedding,
     getTopicAndSummary: fake.getTopicAndSummary,
+    getVisionTopicSummaryAndText: fake.getVisionTopicSummaryAndText,
   };
 });
 
@@ -384,16 +386,64 @@ describe('resources: file uploads', () => {
     expect(res.body.fileName).toBe('résumé-финал.pdf');
   });
 
-  it('stores images without calling the AI', async () => {
+  it('runs Vision OCR on images: blank images stay empty, study diagrams get AI summary + semantic index', async () => {
     const { category } = await mkWorld();
-    const png = Buffer.from(
+    const blankPng = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
       'base64',
     );
-    const res = await upload(alice, category.id, png, { filename: 'diagram.png', contentType: 'image/png' });
-    expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ mimeType: 'image/png', summary: null, topic: null });
-    expect(fakeAi.state.summaryCalls).toBe(0);
+    const blankRes = await upload(alice, category.id, blankPng, { filename: 'blank.png', contentType: 'image/png' });
+    expect(blankRes.status).toBe(201);
+    expect(blankRes.body).toMatchObject({ mimeType: 'image/png', summary: null, topic: null });
+    expect(fakeAi.state.visionCalls).toBe(1);
+
+    const diagramPng = Buffer.concat([
+      blankPng,
+      Buffer.from('VISION: Consistent hashing ring with virtual nodes and shard replication'),
+    ]);
+    const diagRes = await upload(alice, category.id, diagramPng, {
+      title: 'Sharding Diagram',
+      filename: 'sharding.png',
+      contentType: 'image/png',
+    });
+    expect(diagRes.status).toBe(201);
+    expect(diagRes.body.topic).toBe('Visual Topic');
+    expect(diagRes.body.summary).toContain('Vision summary:');
+
+    await waitForBackgroundJobs();
+    const hits = await alice.get('/api/search/semantic?q=consistent hashing virtual nodes');
+    expect(hits.body[0]?.id).toBe(diagRes.body.id);
+  });
+
+  it('extracts text, AI summary, and semantic chunks from DOCX, PPTX, and Markdown uploads', async () => {
+    const { category } = await mkWorld();
+    const docx = makeDocx([
+      'Two-Phase Commit Protocol in Distributed Databases',
+      'Coordinator asks all participants to prepare before broadcasting the final commit or abort decision.',
+    ]);
+    const docxRes = await upload(alice, category.id, docx, {
+      title: '2PC Notes',
+      filename: '2pc.docx',
+      contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
+    expect(docxRes.status).toBe(201);
+    expect(docxRes.body.topic).toBe('Fake Topic');
+    expect(docxRes.body.summary).toContain('Summary:');
+
+    const pptx = makePptx([
+      ['Bloom Filters Overview', 'Probabilistic space-efficient data structure testing set membership with zero false negatives.'],
+    ]);
+    const pptxRes = await upload(alice, category.id, pptx, {
+      title: 'Bloom Slides',
+      filename: 'bloom.pptx',
+      contentType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    });
+    expect(pptxRes.status).toBe(201);
+    expect(pptxRes.body.summary).toContain('Summary:');
+
+    await waitForBackgroundJobs();
+    const search = await alice.get('/api/search/semantic?q=Bloom probabilistic false negatives');
+    expect(search.body[0]?.id).toBe(pptxRes.body.id);
   });
 
   it('still saves a PDF that has no usable text (summary simply stays empty)', async () => {
@@ -541,10 +591,20 @@ describe('POST /resources/:id/summarize', () => {
     expect(res.body.topic).toBe('Mine');
   });
 
-  it('only works on PDFs', async () => {
+  it('works on any file resource (PDF, Office, text, image) and rejects non-file notes', async () => {
     const { category } = await mkWorld();
     const note = await mkNote(alice, category.id);
     expect((await alice.post(url(category.id, note.id))).status).toBe(400);
+
+    const md = Buffer.from(
+      '# Event Loop Architecture\nMicrotasks (Promises) always drain completely before the next macrotask timer or I/O callback runs.',
+    );
+    const fileRes = (await upload(alice, category.id, md, { filename: 'event-loop.md', topic: '' })).body;
+    await prisma.resource.update({ where: { id: fileRes.id }, data: { summary: null, topic: null } });
+    const summarized = await alice.post(url(category.id, fileRes.id));
+    expect(summarized.status).toBe(200);
+    expect(summarized.body.summary).toContain('Summary:');
+    expect(summarized.body.topic).toBe('Fake Topic');
   });
 
   it('404s for other users', async () => {
