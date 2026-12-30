@@ -1,126 +1,235 @@
-# PrepAll
+# PrepAll — AI-Native Technical Interview Notebook
 
-A personal interview-prep organizer. Store notes, links, PDFs and images by **Subject → Category → Resource**, track what you've revised with a **spaced-repetition** queue, plan days with a **task list**, and find things with **keyword** or **semantic (by-meaning)** search. Uploaded PDFs get an AI-suggested topic and summary.
+An editorial **"Field Notebook & Study Desk"** workspace for technical interview preparation. Organize study material by **Subject → Category Folder → 3×5 Index Card**, ingest **PDFs, Word/PowerPoint/Excel files, Markdown/CSV notes, diagrams, and scanned pages** with **Gemini Multimodal Vision OCR**, search across everything by **keyword or semantic meaning (`pgvector`)**, practice with a **grounded RAG tutor & AI Mock Interviewer**, distill documents into **atomic Q&A flashcards**, and retain concepts on an adaptive **SM-2 spaced-repetition** schedule.
 
-```
-client/   React 19 + Vite            (Supabase Auth in the browser)
-server/   Express 5 + Prisma 6       (verifies the Supabase JWT on every request)
-          Postgres + pgvector        (Supabase)   ·  Supabase Storage (files)  ·  Gemini (summaries, embeddings)
-```
+---
 
-## Features
+## Tech Stack
 
-| Area | What it does |
+| Layer | Technology |
 |---|---|
-| Auth | Email/password via Supabase Auth. The API trusts only a verified `Authorization: Bearer <jwt>`. |
-| Organise | Subjects → categories → resources (note, link, file, any mix). Rename/delete at every level. |
-| Files | Upload up to **50MB** (PDF, png/jpg/gif/webp, docx/pptx/xlsx, txt/md/csv). Contents are verified, not just the file name. Files live in a **private** bucket and are only reachable through short-lived signed links the API issues after an ownership check. Deleting a resource, category or subject also deletes the files. |
-| AI on PDFs | On upload: suggested topic (only if you left it blank) + 2–3 sentence summary. A "Get summary" button retries later and also rebuilds the search index. Gemini usage is capped per user and globally per day (`GET /api/ai/usage`). |
-| Search | **Keyword** (title/topic) and **By meaning** (pgvector cosine similarity over paragraph-aware chunks, best chunk shown as the reason for the match). |
-| Revision | SM-2-style scheduler. Rate each due item *Again / Hard / Good / Easy* (on the Revise page or via **Rate recall** on any resource); the interval and ease factor adapt per resource. Rating is the only way to record a revision, and the database guarantees the revised date and next-review date always move together. |
-| Tasks | Date-grouped checklist with tick boxes, edit and delete. |
+| **Frontend** | React 19, Vite 7, React Router 7, Axios, Lucide Icons, Custom Stationery / Study-Desk Design System |
+| **Authentication** | Supabase Auth (Email/Password JWTs verified statelessly on every API request) |
+| **Backend API** | Node.js, Express 5, Multer (in-memory validated uploads), `express-rate-limit` |
+| **Database & Vector Search** | PostgreSQL + **`pgvector`** (`vector(768)` cosine distance `<=>`), Prisma 6 ORM |
+| **File Storage** | Supabase Storage (**Private** bucket served strictly via short-lived 1-hour signed URLs) |
+| **AI & Multimodal** | Google Gemini API (`@google/genai` — text/vision summarization, OCR, 768-dim embeddings, RAG Q&A, mock interview generation & grading) |
+| **Testing** | Vitest, Supertest, React Testing Library, JSDOM (190+ unit, API, security, migration, route-contract & UI tests) |
 
-## Setup
+---
 
-### 1. Supabase
-1. Create a project.
-2. **Storage** → new bucket named `resources`, **Private** (leave "Public bucket" off). Files are served through signed URLs only.
-3. **Authentication → Sign In / Providers → Email**: for local dev, turn off *Confirm email* (otherwise the register page tells users to check their inbox).
-4. Copy from **Project Settings → API**: project URL, `anon` key, `service_role` key. Copy the database connection string from the **Connect** button.
+## Architecture Overview
 
-### 2. Gemini
-Create a free key at https://aistudio.google.com/apikey.
+```mermaid
+flowchart LR
+  subgraph Client["React 19 Study-Desk Client"]
+    UI["Notebook · Folders · Index Cards\nRevise Deck · Interview Prep Studio · Planner"]
+    SBAuth["Supabase Auth SDK"]
+  end
 
-### 3. Environment files
-```bash
-cp server/.env.example server/.env     # fill in every value
-cp client/.env.example client/.env     # fill in the three VITE_ values
+  subgraph Server["Express 5 + Prisma 6 API"]
+    AuthMW["JWT Verifier & Per-User Rate Limiters"]
+    Ingest["Magic-Byte Validator + Zero-Dep Extractor\n(PDF / DOCX / PPTX / XLSX / TXT / MD / CSV)"]
+    Ctrl["Ownership-Scoped Controllers\n& Atomic AI Quota Guard"]
+  end
+
+  subgraph Cloud["Data & AI Services"]
+    PG[("Postgres + pgvector\nSubjects · Resources · Chunks · Tasks")]
+    Store[("Supabase Private Bucket\n1-hr Signed File URLs")]
+    Gemini["Gemini Multimodal + Embeddings\n(503 Backoff & Multi-Model Failover)"]
+  end
+
+  UI -- "Sign in" --> SBAuth
+  UI -- "Bearer JWT" --> AuthMW --> Ctrl
+  Ctrl --> Ingest
+  Ctrl <--> PG
+  Ctrl <--> Store
+  Ctrl <--> Gemini
 ```
 
-### 4. Install, migrate, run
+---
+
+## Core Features
+
+| Area | Capabilities |
+|---|---|
+| **Study-Desk UI** | Tactile ring-bound notebook sheet, hardcover bookcloth sidebar, sticky-note dashboard metrics, die-cut category folders, ruled 3×5 index cards with rubber-stamp review badges, `/` global search shortcut, and responsive mobile layout. |
+| **Structured Knowledge Base** | **Subjects → Categories → Resources** (rich notes, external links, attached files, or any combination) with inline rename and cascade delete across DB + cloud storage. |
+| **Universal File Ingestion & Vision OCR** | Upload up to **50 MB** across **14 formats**: `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.txt`, `.md`, `.csv` (UTF-8 & UTF-16 BOM), `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.bmp`. Office & text files are parsed locally with zero extra npm dependencies; images and scanned PDFs automatically fall back to **Gemini Multimodal Vision OCR**. |
+| **AI Summaries & Auto-Tagging** | Every uploaded file gets a concise 2–3 sentence **AI Summary** sticky callout and an auto-suggested **Topic Highlight** (if left blank), plus on-demand **Get summary / Re-summarize**. |
+| **Hybrid Search** | **Keyword** search across titles/topics and **By Meaning** semantic search powered by paragraph-aware chunking (`<= 800` chars) and `pgvector` cosine similarity, returning the exact matching passage. |
+| **"Ask Your Notebook" (RAG Chat)** | Conversational Q&A grounded strictly in your saved notes, documents, and OCR'd diagrams—filterable by Subject or Category—with inline bracket citations (`[1]`), clickable source cards, and 1-click follow-up prompts. |
+| **AI Mock Interviewer & Evaluator** | Generates realistic technical interview questions (*Mixed*, *Fundamentals*, or *Deep Dive & Trade-offs*) from any Subject or Folder, offers progressive hints, and grades your written answer (`1–10` score, *Strong / Solid / Needs Polish* verdict, strengths, missed edge cases, and a gold-standard model answer). |
+| **1-Click Atomic Flashcards** | Distills long notes, PDFs, slide decks, or diagrams into bite-sized `Q: ...` active-recall cards inside the same folder, automatically indexed and queued for revision. |
+| **SM-2 Spaced Repetition** | Adaptive recall scheduler (*Again / Hard / Good / Easy*) adjusting per-card `easeFactor` (floor `1.3`) and `intervalDays`, with a live session progress meter on the **Revise** page. |
+| **Daily Study Planner** | Date-grouped bullet-journal task checklist with completion progress bar, `Today` highlighter badge, quick-add bar, and instant toggle/delete. |
+
+---
+
+## Engineering & Security Highlights
+
+- **Defense-in-Depth Upload Validation**: Files are checked against an extension allowlist *and* binary magic-byte / OOXML structure signatures before touching cloud storage. Stored MIME types come strictly from the server's canonical table (blocking `.exe`, `.html`, and `.svg` stored-XSS vectors), and Office XML decompression enforces `maxOutputLength` zip-bomb budgets (`10 MB` per entry / `25 MB` total).
+- **Private Storage & Ownership-Scoped Tenancy**: Only opaque storage keys (`resources/<uuid>-<safe-name>`) are persisted in Postgres—never public URLs. Short-lived 1-hour signed URLs are batch-issued only after ownership traversal (`Subject.userId`), and the React client transparently refreshes stale file links after 50 minutes. Foreign resource IDs return **`404`** rather than `403` to prevent ID enumeration.
+- **Race-Free Background Vector Indexing**: Embeddings run asynchronously after upload responses so saves stay snappy. Each indexing job claims a monotonically increasing `indexVersion` (`UPDATE ... RETURNING`), computes embeddings outside any DB transaction, then locks the resource row (`SELECT ... FOR UPDATE`) before writing chunks—guaranteeing a slow older job can never overwrite newer edits or orphan chunks on a deleted card.
+- **Atomic AI Cost Controls & Upstream Resilience**: Every Gemini call reserves budget in `AiUsage` (per-user + global UTC daily caps) inside a single conditional SQL upsert (`WHERE calls + n <= limit`), preventing concurrent overshoot. Upstream `503 UNAVAILABLE` demand spikes trigger exponential backoff retries and automatic failover across modern Gemini Flash models while caching `404` retired IDs.
+- **Database-Enforced Scheduler Invariants**: A PostgreSQL `CHECK (("dateRevised" IS NULL) = ("nextReviewDate" IS NULL))` constraint guarantees revision history and next-review timestamps can never drift out of sync.
+
+---
+
+## Local Setup & Running the Project
+
+### 1. Prerequisites
+- **Node.js** `v20+` (or `v18.18+`)
+- A **Supabase** project ([supabase.com](https://supabase.com))
+- A **Google Gemini API Key** ([aistudio.google.com/apikey](https://aistudio.google.com/apikey))
+
+### 2. Configure Supabase
+1. **Storage**: Create a bucket named `resources` and keep it **Private** (*Public bucket* turned **off**).
+2. **Authentication → Providers → Email**: For local development, turn **off** *Confirm email* so new accounts sign in immediately (otherwise the Register screen prompts users to confirm via inbox).
+3. **Keys & Database URL**:
+   - From **Project Settings → API**, copy your **Project URL**, **`anon` public key**, and **`service_role` secret key**.
+   - From **Connect**, copy your **PostgreSQL connection string** (use the *Session pooler* string on IPv4-only networks).
+
+### 3. Configure Environment Variables
+
 ```bash
+# From the prepall/ directory:
+cp server/.env.example server/.env
+cp client/.env.example client/.env
+```
+
+**`server/.env`**
+```env
+DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@db.YOUR_REF.supabase.co:5432/postgres"
+SUPABASE_URL=https://YOUR_REF.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
+SUPABASE_BUCKET=resources
+
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+
+PORT=5000
+CLIENT_ORIGIN=http://localhost:5173
+AI_DAILY_LIMIT_PER_USER=200
+AI_DAILY_LIMIT_GLOBAL=1000
+TRUST_PROXY=
+```
+
+**`client/.env`**
+```env
+VITE_API_URL=http://localhost:5000/api
+VITE_SUPABASE_URL=https://YOUR_REF.supabase.co
+VITE_SUPABASE_ANON_KEY=your_anon_public_key
+```
+
+### 4. Install Dependencies, Migrate & Start
+
+```bash
+# 1. Install server & client dependencies
+npm run install:all
+
+# 2. Generate Prisma client & apply migrations (enables pgvector + creates schema)
 cd server
-npm install
-npx prisma migrate deploy      # applies prisma/migrations/0_init (enables pgvector, creates all tables)
-npm run dev                    # http://localhost:5000
+npx prisma generate
+npx prisma migrate deploy
+cd ..
 
-# second terminal
-cd client
-npm install
-npm run dev                    # http://localhost:5173
+# 3. Terminal 1 — Start Express API (http://localhost:5000)
+npm run dev:server
+
+# 4. Terminal 2 — Start Vite React App (http://localhost:5173)
+npm run dev:client
 ```
 
-> **Upgrading from the previous version (public bucket)?** Run `npx prisma migrate deploy` to apply `1_security_hardening`. It converts each stored public URL into a storage key (existing files keep working), makes any "Mark revised" history consistent with the scheduler, and adds the new constraint, indexes and usage table. Then, in Supabase, switch the `resources` bucket to **Private** — until you do, old public URLs still resolve for anyone who has them.
->
-> **Database from before `0_init`?** `0_init` is a clean baseline. The simplest path is a fresh Supabase project. To keep your data instead, make sure the tables match, then `npx prisma migrate resolve --applied 0_init` before `migrate deploy`.
+---
 
-## Tests
+## Testing
 
 ```bash
-# server: needs a throwaway Postgres WITH pgvector. The database name must end in _test (it is wiped each run).
-docker run -d --name prepall-test-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=prepall_test -p 5433:5432 pgvector/pgvector:pg16
-cd server && npx prisma generate
-TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/prepall_test npm test
+# Frontend unit, routing & page integration tests + production bundle check
+cd client
+npm test
+npm run build
 
-# client
-cd client && npm test && npm run build
+# Backend fast unit + client<->server route contract tests (no local Postgres required)
+cd ../server
+SKIP_DB_SETUP=1 npx vitest run extractText.test.js fileValidation.test.js ai.test.js chunking.test.js scheduler.test.js helpers.test.js
+
+# Full backend integration, security & migration suites (requires disposable Postgres + pgvector ending in _test)
+docker run -d --name prepall-test-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=prepall_test -p 5433:5432 pgvector/pgvector:pg16
+npx prisma generate
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/prepall_test npm test
 ```
 
-What the suites cover:
+---
 
-* **Unit** – scheduler math, chunking (size guarantees, PDF-style text), storage-key sanitising, upload validation (extension allowlist + magic bytes, spoofed names/MIME types), URL normalising, Gemini JSON parsing, embedding batching, real PDF text extraction.
-* **API integration** (real Postgres + pgvector; Supabase Storage and Gemini are replaced by in-memory fakes) – every endpoint, validation, 401/404/409/413 paths, ownership isolation between two users, upload + AI enrichment, orphan-file cleanup, cascade storage cleanup, semantic indexing/search ranking, spaced-repetition flow, tasks.
-* **Security** – private-file access and ownership of signed links, key/URL leak checks on every endpoint, upload rejection before storage, revision-date consistency (including the database constraint), indexing races (slow old job vs fast new job, deleted mid-job), AI quota (per-user, global, atomic), rate limits, error shape, expired-token handling on every route.
-* **Migration** – applies `0_init`, loads pre-upgrade-shaped data, applies `1_security_hardening`, and checks the data survived correctly.
-* **Contract** – scans the client source for every `api.*` call and asserts the server has that route.
-* **Client** – every page (render, create/edit/delete flows, errors, search modes, rating URLs), auth pages, route guards, axios token interceptor.
+## API Reference
 
-## API reference
+All endpoints except `GET /api/health` require `Authorization: Bearer <supabase_access_token>`.
 
-All routes except `/api/health` need `Authorization: Bearer <supabase access token>`.
-
-| Method & path | Purpose |
+| Method & Path | Description |
 |---|---|
-| `GET /api/health` · `GET /api/me` | liveness · current user |
-| `GET/POST /api/subjects` · `PATCH/DELETE /api/subjects/:id` | subjects |
-| `GET/POST /api/subjects/:subjectId/categories` · `PATCH/DELETE …/:id` | categories |
-| `GET/POST /api/categories/:categoryId/resources` | list · create (JSON or multipart with `file`). Responses carry a signed `fileUrl`, never a storage key. |
-| `PATCH/DELETE /api/categories/:categoryId/resources/:id` | edit (title/topic/content/url) · delete (+ stored file) |
-| `GET …/resources/:id/file-url` | fresh signed download link (1 hour) after an ownership check |
-| `POST …/resources/:id/summarize` | (re)generate summary + rebuild search index for a PDF |
-| `POST …/resources/:id/rate` `{rating}` | `again \| hard \| good \| easy` |
-| `GET /api/revision` | resources due now |
-| `GET /api/ai/usage` | your Gemini requests used today, the limit, and when it resets |
-| `GET /api/search?q=` · `GET /api/search/semantic?q=` | keyword · by-meaning |
-| `GET/POST /api/tasks` · `PATCH /api/tasks/:id` · `PATCH /api/tasks/:id/toggle` · `DELETE /api/tasks/:id` | tasks |
+| `GET /api/health` · `GET /api/me` | Health check · Verified current user |
+| `GET / POST /api/subjects` | List · Create subject |
+| `PATCH / DELETE /api/subjects/:id` | Rename · Delete subject (+ cascade delete all nested files) |
+| `GET / POST /api/subjects/:subjectId/categories` | List · Create category folder |
+| `PATCH / DELETE /api/subjects/:subjectId/categories/:id` | Rename · Delete category (+ stored files) |
+| `GET / POST /api/categories/:categoryId/resources` | List · Create resource (JSON or `multipart/form-data` with `file` + auto AI enrichment) |
+| `PATCH / DELETE /api/categories/:categoryId/resources/:id` | Update metadata/notes · Delete resource (+ stored file) |
+| `GET /api/categories/:categoryId/resources/:id/file-url` | Issue fresh 1-hour signed download URL after ownership check |
+| `POST /api/categories/:categoryId/resources/:id/summarize` | Extract text / run Vision OCR, (re)generate AI summary & rebuild vector index |
+| `POST /api/categories/:categoryId/resources/:id/flashcards` | Distill resource into `2–8` atomic Q&A flashcard resources in the same category |
+| `POST /api/categories/:categoryId/resources/:id/rate` | Record SM-2 recall rating (`again \| hard \| good \| easy`) |
+| `GET /api/revision` | Resources currently due for spaced-repetition review |
+| `GET /api/search?q=` · `GET /api/search/semantic?q=` | Case-insensitive keyword search · `pgvector` semantic meaning search |
+| `GET /api/ai/usage` | Current user's Gemini calls used today, daily limit, and UTC reset timestamp |
+| `POST /api/ai/chat` | Grounded RAG Q&A over user's notebook chunks (`question`, optional `subjectId`/`categoryId`, `history`) |
+| `POST /api/ai/quiz` | Generate grounded technical mock-interview questions (`subjectId`/`categoryId`/`resourceId`, `difficulty`, `count`) |
+| `POST /api/ai/quiz/evaluate` | Grade candidate's mock-interview answer with score, verdict, strengths, gaps & model answer |
+| `GET / POST /api/tasks` | List date-ordered tasks · Create task |
+| `PATCH /api/tasks/:id` · `PATCH /api/tasks/:id/toggle` · `DELETE /api/tasks/:id` | Edit title/date · Toggle completion · Delete task |
 
-Errors always look like `{ "error": "human message", "code": "MACHINE_CODE" }`:
+### Standard Error Shape
+Every error returns `{ "error": "Human-readable message", "code": "MACHINE_CODE" }`:
 
-| Status | `code` | Meaning |
+| HTTP Status | `code` | Meaning |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | bad input (also: trying to set revision dates by hand) |
-| 401 | `UNAUTHENTICATED` | missing, invalid or expired token |
-| 404 | `NOT_FOUND` | doesn't exist **or isn't yours** |
-| 409 | `CONFLICT` | duplicate name |
-| 413 | `FILE_TOO_LARGE` | over 50MB |
-| 415 | `UNSUPPORTED_FILE_TYPE` | extension not allowed, or contents don't match it |
-| 422 | `UNPROCESSABLE` | PDF has no extractable text / no summary produced |
-| 429 | `RATE_LIMITED` · `AI_QUOTA_EXCEEDED` | too many requests · daily Gemini limit reached |
-| 502 / 503 | `UPSTREAM_ERROR` · `AI_UNAVAILABLE` | storage or AI service failed |
+| `400` | `VALIDATION_ERROR` | Invalid or missing input |
+| `401` | `UNAUTHENTICATED` | Missing, malformed, or expired Supabase JWT |
+| `404` | `NOT_FOUND` | Resource/route does not exist **or belongs to another user** |
+| `409` | `CONFLICT` | Duplicate subject or category name |
+| `413` | `FILE_TOO_LARGE` | File exceeds 50 MB |
+| `415` | `UNSUPPORTED_FILE_TYPE` | Disallowed extension or file bytes do not match extension |
+| `422` | `UNPROCESSABLE` | Insufficient extractable text or visual content for AI generation |
+| `429` | `RATE_LIMITED` · `AI_QUOTA_EXCEEDED` | Per-IP / per-user burst limit · Daily Gemini budget reached |
+| `502` / `503` | `UPSTREAM_ERROR` · `AI_UNAVAILABLE` | Storage signing/read failure · Upstream Gemini outage |
 
-Rate limits (per IP: 600 requests / 15 min; per user: 30 uploads / hour, 60 AI calls / 15 min) are set in `server/src/middleware/rateLimit.js`. Set `TRUST_PROXY=1` when running behind a reverse proxy so limits see real client IPs.
+---
 
-## Troubleshooting
+## Project Structure
 
-* **`type "vector" does not exist`** – the extension must live in the `public` schema: `CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;`
-* **`EPERM … query_engine-windows.dll.node`** (Windows) – a running server holds the file. Stop it, then `npx prisma generate`.
-* **Prisma can't reach `db.<ref>.supabase.co`** – the direct host is IPv6-only on some plans/networks. Use the *Session pooler* connection string from the Connect panel instead.
-* **Summaries/embeddings never appear** – check the server log for `AI enrichment failed` / `Embedding failed`. Model names are retired often; set `GEMINI_MODEL` / `GEMINI_EMBEDDING_MODEL` in `server/.env` (no code change needed).
-* **"little or no extractable text"** – the PDF is scanned or image-based; there is no text layer to read (OCR is not included). Very small PDFs (under ~4KB) also fail in the bundled `pdf-parse` reader; real documents are not affected.
-* **`Invalid key` on upload** – fixed: file names are sanitised for the storage key; the original name is kept for display.
-* **Upload rejected with 415** – only the types listed under Features are accepted, and the file's real contents must match its extension (a renamed `.exe` or `.html` is refused). To allow another format, add it to `ALLOWED_TYPES` in `server/src/lib/fileValidation.js` with a content check.
-* **File link says "link unavailable"** – the API couldn't create a signed URL (Storage outage, or the bucket/key doesn't exist). Reload; if it persists, check the server log for `Could not sign file URLs`.
-* **Old files 404 after the upgrade** – the migration derives keys from the old public URLs. If a row's URL didn't follow Supabase's `/object/public/<bucket>/<key>` shape, its `storageKey` is empty; re-upload that file.
-* **429 `AI_QUOTA_EXCEEDED`** – you hit `AI_DAILY_LIMIT_PER_USER` (or the global cap). It resets at midnight UTC; raise the limits in `server/.env` if needed.
+```text
+prepall/
+├── client/                     # React 19 + Vite frontend
+│   ├── src/
+│   │   ├── api/axios.js        # Axios client with Supabase Bearer token interceptor
+│   │   ├── components/         # Shell (sidebar + notebook frame), AuthLayout, ResourceBody
+│   │   ├── context/            # AuthContext (Supabase session lifecycle)
+│   │   ├── lib/                # Theme palette/icons, date & review-stamp formatters
+│   │   ├── pages/              # Dashboard, SubjectPage, CategoryPage, RevisionPage, InterviewPrepPage, TasksPage, Login, Register
+│   │   └── index.css           # Editorial Study-Desk & Field-Notebook design system
+│   └── tests/                  # Vitest + React Testing Library suites
+├── server/                     # Express 5 + Prisma 6 API
+│   ├── prisma/                 # schema.prisma + SQL migrations (pgvector, CHECK constraints, AiUsage)
+│   ├── src/
+│   │   ├── controllers/        # subject, category, resource, ai, and task controllers
+│   │   ├── lib/                # fileValidation, extractText (zero-dep OOXML/UTF), ai (Gemini + failover), scheduler (SM-2), chunking, storage
+│   │   ├── middleware/         # JWT auth, per-IP & per-user rate limiters, Multer upload, error handler
+│   │   ├── routes/             # Express routers
+│   │   └── services/           # aiService (atomic quota reservation) & indexService (versioned pgvector indexing & RAG retrieval)
+│   └── tests/                  # Unit, API integration, security, migration & contract suites
+└── ARCHITECTURE.md             # Deep-dive design decisions & trade-offs
+```
 
-See `ARCHITECTURE.md` for the design decisions and trade-offs.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for deeper notes on tenancy, concurrency, storage ordering, and trade-offs.
