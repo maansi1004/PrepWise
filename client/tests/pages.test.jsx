@@ -443,6 +443,35 @@ describe('CategoryPage', () => {
     expect(await screen.findByText('Q: When do two pointers work in O(n)?')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/Created 2 atomic Q&A flashcards/);
   });
+
+  it('offers Get summary and Make flashcards on link-only resource cards', async () => {
+    const user = userEvent.setup();
+    const linkCard = {
+      id: 'r9',
+      title: 'CP-Algorithms Dijkstra',
+      topic: null,
+      content: null,
+      url: 'https://cp-algorithms.com/graph/dijkstra.html',
+      fileUrl: null,
+      fileName: null,
+      mimeType: null,
+      summary: null,
+      dateRevised: null,
+      nextReviewDate: null,
+    };
+    api.get.mockResolvedValue({ data: [linkCard] });
+    api.post.mockResolvedValueOnce({
+      data: { ...linkCard, topic: 'Shortest Paths', summary: 'Webpage summary of Dijkstra.' },
+    });
+
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('CP-Algorithms Dijkstra');
+    expect(screen.getByRole('button', { name: /Make flashcards/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Get summary' }));
+    expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/r9/summarize');
+    expect(await screen.findByText('Webpage summary of Dijkstra.')).toBeInTheDocument();
+  });
 });
 
 // ---------------------------------------------------------------- RevisionPage

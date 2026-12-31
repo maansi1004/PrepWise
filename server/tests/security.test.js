@@ -5,6 +5,7 @@ import * as fakeStorage from './helpers/fakeStorage.js';
 import * as fakeAi from './helpers/fakeAi.js';
 
 vi.mock('../src/lib/storage.js', async () => await import('./helpers/fakeStorage.js'));
+vi.mock('../src/lib/webExtract.js', async () => await import('./helpers/fakeWeb.js'));
 vi.mock('../src/lib/ai.js', async (importOriginal) => {
   const actual = await importOriginal();
   const fake = await import('./helpers/fakeAi.js');

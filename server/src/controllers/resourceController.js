@@ -3,6 +3,7 @@ import { uploadFile, deleteFile, downloadFile, signUrl, SIGNED_URL_TTL_SECONDS }
 import { buildStorageKey, decodeFileName } from '../lib/storageKey.js';
 import { validateUpload } from '../lib/fileValidation.js';
 import { extractDocumentText } from '../lib/extractText.js';
+import { fetchUrlText } from '../lib/webExtract.js';
 import { presentResources } from '../lib/presenter.js';
 import { computeNextSchedule, RATINGS } from '../lib/scheduler.js';
 import { str, normalizeUrl } from '../lib/http.js';
@@ -100,6 +101,23 @@ export async function createResource(req, res) {
       if (!(err instanceof AiQuotaError)) throw err;
       console.warn(`AI quota reached for ${req.user.id}; saving without a summary`);
     }
+  } else if (url.value) {
+    // SSRF-safe web article extraction: saving the link ALWAYS succeeds even if the site blocks bots.
+    const web = await fetchUrlText(url.value);
+    if (web.ok && web.text) {
+      extractedText = web.text;
+      const combined = [content, extractedText].filter(Boolean).join('\n\n');
+      if (combined.trim().length >= 50) {
+        try {
+          const ai = await summarize(req.user.id, combined);
+          if (ai.summary) fileData.summary = ai.summary;
+          if (ai.topic && !topic) topic = ai.topic;
+        } catch (err) {
+          if (!(err instanceof AiQuotaError)) throw err;
+          console.warn(`AI quota reached for ${req.user.id}; saving link without a summary`);
+        }
+      }
+    }
   }
 
   let resource;
@@ -115,7 +133,7 @@ export async function createResource(req, res) {
 
   res.status(201).json(await presentResources(resource));
 
-  // Semantic indexing runs after the response so uploads stay fast.
+  // Semantic indexing runs after the response so uploads & link saves stay fast.
   const indexText = buildIndexText(resource, extractedText);
   if (indexText.trim()) runInBackground(indexResource(resource.id, indexText, req.user.id), 'Indexing');
 }
@@ -148,10 +166,18 @@ export async function updateResource(req, res) {
   const updated = await prisma.resource.update({ where: { id: existing.id }, data });
   res.json(await presentResources(updated));
 
-  // Note/link resources are indexed from their own text, so keep that in sync.
-  const textChanged = ['title', 'topic', 'content'].some((k) => data[k] !== undefined);
+  // Re-index non-file resources when text or URL changes (fetching updated webpage text in the background).
+  const textChanged = ['title', 'topic', 'content', 'url'].some((k) => data[k] !== undefined);
   if (!existing.storageKey && textChanged) {
-    runInBackground(indexResource(updated.id, textForResource(updated), req.user.id), 'Re-indexing');
+    const reindexJob = (async () => {
+      let webText = '';
+      if (updated.url) {
+        const web = await fetchUrlText(updated.url);
+        if (web.ok && web.text) webText = web.text;
+      }
+      await indexResource(updated.id, buildIndexText(updated, webText), req.user.id);
+    })();
+    runInBackground(reindexJob, 'Re-indexing');
   }
 }
 
@@ -190,46 +216,73 @@ export async function summarizeResource(req, res) {
   const resource = await ownedResource(req);
   if (!resource) return res.fail(404, 'Not found');
 
-  if (!resource.storageKey) {
-    return res.fail(400, 'Only file resources can be summarized');
+  if (!resource.storageKey && !resource.url) {
+    return res.fail(400, 'Only file or link resources can be summarized');
   }
 
-  let buffer;
-  try {
-    buffer = await downloadFile(resource.storageKey);
-  } catch (err) {
-    console.error('Download failed:', err.message);
-    return res.fail(502, 'Could not read the file from storage');
-  }
-
-  const extracted = await extractDocumentText(buffer, resource.mimeType);
-  let extractedText = extracted.text || '';
+  let extractedText = '';
   let ai;
 
-  if (extracted.needsVision) {
+  if (resource.storageKey) {
+    let buffer;
     try {
-      ai = await analyzeVision(req.user.id, buffer, resource.mimeType);
+      buffer = await downloadFile(resource.storageKey);
     } catch (err) {
-      if (err instanceof AiQuotaError) return aiQuota(res);
-      throw err;
+      console.error('Download failed:', err.message);
+      return res.fail(502, 'Could not read the file from storage');
     }
-    if (ai.status === 'unavailable') return aiDown(res);
-    if (!ai.summary) {
-      return res.fail(422, 'This file has little or no extractable text or visual content to summarize.');
+
+    const extracted = await extractDocumentText(buffer, resource.mimeType);
+    extractedText = extracted.text || '';
+
+    if (extracted.needsVision) {
+      try {
+        ai = await analyzeVision(req.user.id, buffer, resource.mimeType);
+      } catch (err) {
+        if (err instanceof AiQuotaError) return aiQuota(res);
+        throw err;
+      }
+      if (ai.status === 'unavailable') return aiDown(res);
+      if (!ai.summary) {
+        return res.fail(422, 'This file has little or no extractable text or visual content to summarize.');
+      }
+      if (ai.extractedText) extractedText = ai.extractedText;
+    } else {
+      if (!extractedText || extractedText.trim().length < 50) {
+        return res.fail(422, 'This file has little or no extractable text to summarize.');
+      }
+      try {
+        ai = await summarize(req.user.id, extractedText);
+      } catch (err) {
+        if (err instanceof AiQuotaError) return aiQuota(res);
+        throw err;
+      }
+      if (ai.status === 'unavailable') return aiDown(res);
+      if (!ai.summary) return res.fail(422, 'Could not generate a summary for this file');
     }
-    if (ai.extractedText) extractedText = ai.extractedText;
   } else {
-    if (!extractedText || extractedText.trim().length < 50) {
-      return res.fail(422, 'This file has little or no extractable text to summarize.');
+    // Link-only resource: fetch public webpage via SSRF-safe extractor.
+    const web = await fetchUrlText(resource.url);
+    if (!web.ok && !resource.content) {
+      return res.fail(
+        422,
+        web.error || 'Could not extract readable article text from this link.',
+      );
     }
+    extractedText = web.ok ? web.text : '';
+    const combined = [resource.content, extractedText].filter(Boolean).join('\n\n');
+    if (combined.trim().length < 50) {
+      return res.fail(422, 'This link has little or no extractable text to summarize.');
+    }
+
     try {
-      ai = await summarize(req.user.id, extractedText);
+      ai = await summarize(req.user.id, combined);
     } catch (err) {
       if (err instanceof AiQuotaError) return aiQuota(res);
       throw err;
     }
     if (ai.status === 'unavailable') return aiDown(res);
-    if (!ai.summary) return res.fail(422, 'Could not generate a summary for this file');
+    if (!ai.summary) return res.fail(422, 'Could not generate a summary for this link');
   }
 
   const data = { summary: ai.summary };
@@ -237,13 +290,13 @@ export async function summarizeResource(req, res) {
   const updated = await prisma.resource.update({ where: { id: resource.id }, data });
   res.json(await presentResources(updated));
 
-  // Also (re)build the semantic index for this file resource.
+  // Also (re)build the semantic index for this file or link resource.
   const indexText = buildIndexText(updated, extractedText);
   if (indexText.trim()) runInBackground(indexResource(resource.id, indexText, req.user.id), 'Indexing');
 }
 
 // POST /api/categories/:categoryId/resources/:id/flashcards
-// Distills a long note, summary, PDF, Office doc, or OCR'd image into atomic Q&A flashcards in the same category.
+// Distills a note, summary, PDF, Office doc, OCR'd image, or public web link into atomic Q&A flashcards.
 export async function generateResourceFlashcards(req, res) {
   const resource = await ownedResource(req);
   if (!resource || resource.categoryId !== req.params.categoryId) {
@@ -261,24 +314,27 @@ export async function generateResourceFlashcards(req, res) {
     take: 20,
   });
 
-  let fileText = chunks.map((c) => c.content).join('\n\n');
-  if (!fileText.trim() && resource.storageKey) {
+  let sourceBody = chunks.map((c) => c.content).join('\n\n');
+  if (!sourceBody.trim() && resource.storageKey) {
     try {
       const buffer = await downloadFile(resource.storageKey);
       const extracted = await extractDocumentText(buffer, resource.mimeType);
-      fileText = extracted.text || '';
+      sourceBody = extracted.text || '';
     } catch (err) {
       console.error('Download for flashcards failed:', err.message);
       return res.fail(502, 'Could not read the file from storage');
     }
+  } else if (!sourceBody.trim() && resource.url) {
+    const web = await fetchUrlText(resource.url);
+    if (web.ok && web.text) sourceBody = web.text;
   }
 
-  const material = [resource.title, resource.topic, resource.summary, resource.content, fileText]
+  const material = [resource.title, resource.topic, resource.summary, resource.content, sourceBody]
     .filter((s) => s && s.trim())
     .join('\n\n');
 
   if (material.trim().length < 40) {
-    return res.fail(422, 'This card needs more study text or an AI summary before generating flashcards.');
+    return res.fail(422, 'This card needs more study text or a readable link/file before generating flashcards.');
   }
 
   let generated;
@@ -318,8 +374,6 @@ export async function generateResourceFlashcards(req, res) {
 
 // ---------------------------------------------------------------- spaced repetition
 
-// The ONLY place dateRevised changes, always together with nextReviewDate
-// (the database enforces that the two are set or null together).
 export async function rateResource(req, res) {
   const { rating } = req.body || {};
   if (!RATINGS.includes(rating)) {
@@ -351,7 +405,6 @@ export async function getRevisionQueue(req, res) {
       OR: [{ nextReviewDate: null }, { nextReviewDate: { lte: new Date() } }],
     },
     include: { category: { include: { subject: true } } },
-    // Postgres sorts NULLs last on ASC, so order explicitly: never-scheduled first.
     orderBy: [{ nextReviewDate: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
   });
   res.json(await presentResources(resources));

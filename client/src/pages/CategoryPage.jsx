@@ -260,7 +260,7 @@ export default function CategoryPage() {
                   >
                     <CheckCircle2 size={12} /> Rate recall
                   </button>
-                  {r.fileName && (
+                  {(r.fileName || r.url) && (
                     <button
                       className="btn btn-ghost btn-sm icon-btn"
                       disabled={summarizingId === r.id}
@@ -270,7 +270,7 @@ export default function CategoryPage() {
                       {summarizingId === r.id ? 'Summarizing...' : r.summary ? 'Re-summarize' : 'Get summary'}
                     </button>
                   )}
-                  {(r.fileName || r.content || r.summary) && !r.title.startsWith('Q: ') && (
+                  {(r.fileName || r.url || r.content || r.summary) && !r.title.startsWith('Q: ') && (
                     <button
                       className="btn btn-ghost btn-sm icon-btn"
                       disabled={flashcardBusyId === r.id}
@@ -349,7 +349,7 @@ export default function CategoryPage() {
             <span className="field-label">Reference URL</span>
             <input
               className="input"
-              placeholder="https://..."
+              placeholder="https://... (public articles & GitHub files are auto-summarized & AI-indexed)"
               aria-label="URL"
               value={form.url}
               onChange={setField('url')}

@@ -4,8 +4,10 @@ import { makePdf } from './helpers/pdf.js';
 import { makeDocx, makePptx } from './helpers/zip.js';
 import * as fakeStorage from './helpers/fakeStorage.js';
 import * as fakeAi from './helpers/fakeAi.js';
+import * as fakeWeb from './helpers/fakeWeb.js';
 
 vi.mock('../src/lib/storage.js', async () => await import('./helpers/fakeStorage.js'));
+vi.mock('../src/lib/webExtract.js', async () => await import('./helpers/fakeWeb.js'));
 vi.mock('../src/lib/ai.js', async (importOriginal) => {
   const actual = await importOriginal();
   const fake = await import('./helpers/fakeAi.js');
@@ -84,6 +86,7 @@ beforeEach(async () => {
   await prisma.$executeRawUnsafe('TRUNCATE "AiUsage","Task","ResourceChunk","Resource","Category","Subject" CASCADE');
   fakeStorage.resetStorage();
   fakeAi.resetAi();
+  fakeWeb.resetWeb();
   vi.restoreAllMocks();
 });
 
@@ -1024,5 +1027,37 @@ describe('AI interview prep: RAG chat, mock quiz, answer critique, and atomic fl
     expect(res.body.count).toBe(3);
     expect(res.body.cards[0].title).toMatch(/^Q: /);
     expect((await bob.post(`/api/categories/${category.id}/resources/${source.id}/flashcards`).send({})).status).toBe(404);
+  });
+
+  it('extracts public web links for auto-summary, pgvector semantic search, /summarize, and /flashcards', async () => {
+    const { category } = await mkWorld(alice, 'DSA', 'links');
+    const articleUrl = 'https://cp-algorithms.com/graph/dijkstra.html';
+    fakeWeb.pages.set(articleUrl, {
+      ok: true,
+      title: 'Dijkstra on Sparse Graphs',
+      text: 'Dijkstra algorithm computes single-source shortest paths on graphs with non-negative edge weights using a priority queue in O((V + E) log V).',
+    });
+
+    const created = await alice.post(`/api/categories/${category.id}/resources`).send({
+      title: 'CP-Algorithms Dijkstra',
+      url: articleUrl,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.topic).toBe('Fake Topic');
+    expect(created.body.summary).toContain('Summary:');
+
+    await waitForBackgroundJobs();
+    const hits = await alice.get('/api/search/semantic?q=single-source shortest paths non-negative');
+    expect(hits.body[0]?.id).toBe(created.body.id);
+
+    // Re-summarize works on link-only cards too
+    const resum = await alice.post(`/api/categories/${category.id}/resources/${created.body.id}/summarize`);
+    expect(resum.status).toBe(200);
+    expect(resum.body.summary).toContain('Summary:');
+
+    // Flashcards generation works on link-only cards
+    const fc = await alice.post(`/api/categories/${category.id}/resources/${created.body.id}/flashcards`).send({ count: 2 });
+    expect(fc.status).toBe(201);
+    expect(fc.body.cards.length).toBeGreaterThan(0);
   });
 });
