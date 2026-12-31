@@ -8,6 +8,50 @@ export function todayLocalISO() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+export function formatLocalISO(d) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function shiftDaysISO(isoDay, deltaDays) {
+  const d = new Date(`${isoDay}T12:00:00`);
+  d.setDate(d.getDate() + deltaDays);
+  return formatLocalISO(d);
+}
+
+// Returns the Monday YYYY-MM-DD of the week containing `isoDay`.
+export function startOfWeekISO(isoDay = todayLocalISO()) {
+  const d = new Date(`${isoDay}T12:00:00`);
+  const day = d.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diffToMonday);
+  return formatLocalISO(d);
+}
+
+export function buildWeekDays(weekStartISO) {
+  return Array.from({ length: 7 }, (_, i) => {
+    const iso = shiftDaysISO(weekStartISO, i);
+    const d = new Date(`${iso}T12:00:00`);
+    return {
+      iso,
+      shortDay: d.toLocaleDateString(undefined, { weekday: 'short' }),
+      dayNum: d.getDate(),
+      monthShort: d.toLocaleDateString(undefined, { month: 'short' }),
+    };
+  });
+}
+
+export function formatWeekRange(weekStartISO) {
+  const start = new Date(`${weekStartISO}T12:00:00`);
+  const end = new Date(`${shiftDaysISO(weekStartISO, 6)}T12:00:00`);
+  const startFmt = start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const endFmt = end.toLocaleDateString(undefined, {
+    month: start.getMonth() === end.getMonth() ? undefined : 'short',
+    day: 'numeric',
+  });
+  return `${startFmt} – ${endFmt}`;
+}
+
 export function formatDay(isoDay) {
   // Noon avoids off-by-one days when the viewer's timezone differs from UTC.
   return new Date(`${isoDay}T12:00:00`).toLocaleDateString(undefined, {

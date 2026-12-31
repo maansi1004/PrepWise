@@ -90,6 +90,18 @@ model Task {
   @@index([userId, date])
 }
 
+model WeeklyGoal {
+  id        String   @id @default(uuid())
+  userId    String
+  weekStart String
+  title     String
+  completed Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, weekStart])
+}
+
 model CodingProblem {
   id             String    @id @default(uuid())
   userId         String

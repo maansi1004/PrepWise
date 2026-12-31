@@ -1,22 +1,45 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Trash2, ListTodo, Flame, RefreshCw, FolderOpen } from 'lucide-react';
+import {
+  Plus, Trash2, ListTodo, Flame, RefreshCw, FolderOpen, Target,
+  ChevronLeft, ChevronRight, Pencil, X,
+} from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import {
-  errorMessage, todayLocalISO, formatDay, isMarkedOrDue, isMarkedForReview, reviewLabel,
+  errorMessage,
+  todayLocalISO,
+  formatDay,
+  isMarkedOrDue,
+  isMarkedForReview,
+  reviewLabel,
+  startOfWeekISO,
+  shiftDaysISO,
+  buildWeekDays,
+  formatWeekRange,
 } from '../lib/format';
 import { syncRevisionQueue, syncResourceRating } from '../lib/revisionStore';
 import { highlightFor } from '../lib/theme';
 
 export default function TasksPage() {
+  const today = todayLocalISO();
+  const currentWeekStart = useMemo(() => startOfWeekISO(today), [today]);
+
   const [tasks, setTasks] = useState([]);
   const [revisionItems, setRevisionItems] = useState([]);
   const [completingId, setCompletingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [title, setTitle] = useState('');
-  const [date, setDate] = useState(todayLocalISO());
+  const [date, setDate] = useState(today);
+
+  // Weekly Planner & Weekly Goals state
+  const [weekStart, setWeekStart] = useState(currentWeekStart);
+  const [weeklyGoals, setWeeklyGoals] = useState([]);
+  const [goalTitle, setGoalTitle] = useState('');
+  const [editingGoalId, setEditingGoalId] = useState(null);
+  const [editingGoalText, setEditingGoalText] = useState('');
+  const [selectedDay, setSelectedDay] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -36,6 +59,79 @@ export default function TasksPage() {
 
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    Promise.resolve()
+      .then(() => api.get(`/tasks/weekly-goals?weekStart=${weekStart}`))
+      .then((res) => {
+        if (!alive || !Array.isArray(res?.data)) return;
+        // Filter strictly to goal rows containing weekStart so generic task mocks don't collide.
+        setWeeklyGoals(res.data.filter((g) => g && typeof g.weekStart === 'string'));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [weekStart]);
+
+  // ---------------- Weekly Goals Handlers
+
+  const handleAddGoal = async (e) => {
+    e.preventDefault();
+    if (!goalTitle.trim()) return;
+    try {
+      const res = await api.post('/tasks/weekly-goals', {
+        title: goalTitle.trim(),
+        weekStart,
+      });
+      setWeeklyGoals((prev) => [...prev, res.data]);
+      setGoalTitle('');
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err, 'Could not add weekly goal'));
+    }
+  };
+
+  const handleToggleGoal = async (id) => {
+    try {
+      const res = await api.patch(`/tasks/weekly-goals/${id}/toggle`);
+      setWeeklyGoals((prev) => prev.map((g) => (g.id === id ? res.data : g)));
+    } catch (err) {
+      setError(errorMessage(err, 'Could not update weekly goal'));
+    }
+  };
+
+  const handleSaveGoalEdit = async (id) => {
+    if (!editingGoalText.trim()) return;
+    try {
+      const res = await api.patch(`/tasks/weekly-goals/${id}`, { title: editingGoalText.trim() });
+      setWeeklyGoals((prev) => prev.map((g) => (g.id === id ? res.data : g)));
+      setEditingGoalId(null);
+      setEditingGoalText('');
+    } catch (err) {
+      setError(errorMessage(err, 'Could not rename weekly goal'));
+    }
+  };
+
+  const handleDeleteGoal = async (id) => {
+    try {
+      await api.delete(`/tasks/weekly-goals/${id}`);
+      setWeeklyGoals((prev) => prev.filter((g) => g.id !== id));
+    } catch (err) {
+      setError(errorMessage(err, 'Could not delete weekly goal'));
+    }
+  };
+
+  const changeWeek = (deltaDays) => {
+    setWeekStart((ws) => shiftDaysISO(ws, deltaDays));
+    setEditingGoalId(null);
+  };
+
+  const handlePickWeekDay = (dayIso) => {
+    setDate(dayIso);
+    setSelectedDay((cur) => (cur === dayIso ? '' : dayIso));
+  };
+
+  // ---------------- Daily Tasks & Revision Handlers
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -95,13 +191,18 @@ export default function TasksPage() {
     (acc[day] ||= []).push(t);
     return acc;
   }, {});
-  const days = Object.keys(grouped).sort();
-  const today = todayLocalISO();
+  const allDays = Object.keys(grouped).sort();
+  const visibleDays = selectedDay ? allDays.filter((d) => d === selectedDay) : allDays;
+
+  const weekDays = useMemo(() => buildWeekDays(weekStart), [weekStart]);
+  const goalsDone = weeklyGoals.filter((g) => g.completed).length;
+  const goalsPct = weeklyGoals.length ? Math.round((goalsDone / weeklyGoals.length) * 100) : 0;
+
   const doneCount = tasks.filter((t) => t.completed).length;
   const pct = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
 
   return (
-    <Shell backTo="/dashboard" backLabel="Subjects" folio="Daily Study Planner">
+    <Shell backTo="/dashboard" backLabel="Subjects" folio="Weekly & Daily Planner">
       <header className="page-header">
         <h1 className="page-title">Tasks</h1>
         <p className="page-subtitle">
@@ -120,10 +221,174 @@ export default function TasksPage() {
 
       {error && <div className="alert" role="alert">{error}</div>}
 
+      {/* ===================================================================
+          WEEKLY PLANNER & WEEKLY GOALS BOARD
+         =================================================================== */}
+      <section className="weekly-planner-card" aria-label="Weekly Planner">
+        <div className="weekly-planner-top">
+          <div className="weekly-planner-title-wrap">
+            <div className="weekly-planner-heading">
+              <Target size={20} />
+              <span>Weekly Goals</span>
+            </div>
+            <span className="weekly-range-badge">
+              Week of {formatWeekRange(weekStart)}
+            </span>
+            {weekStart === currentWeekStart && <span className="today-pill">This Week</span>}
+          </div>
+
+          <div className="weekly-nav-btns">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm icon-btn"
+              aria-label="Previous week"
+              onClick={() => changeWeek(-7)}
+            >
+              <ChevronLeft size={14} /> Prev
+            </button>
+            {weekStart !== currentWeekStart && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setWeekStart(currentWeekStart)}
+              >
+                This Week
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm icon-btn"
+              aria-label="Next week"
+              onClick={() => changeWeek(7)}
+            >
+              Next <ChevronRight size={14} />
+            </button>
+          </div>
+        </div>
+
+        {weeklyGoals.length > 0 && (
+          <div className="weekly-goals-progress" aria-label="Weekly goals progress">
+            <div className="weekly-goals-bar">
+              <div className="weekly-goals-fill" style={{ width: `${goalsPct}%` }} />
+            </div>
+            <span className="meta">
+              {goalsDone} / {weeklyGoals.length} weekly goal{weeklyGoals.length === 1 ? '' : 's'} achieved
+            </span>
+          </div>
+        )}
+
+        <form onSubmit={handleAddGoal} className="weekly-goal-form">
+          <input
+            className="input"
+            placeholder="Write a goal for this week (e.g. Ship side-project MVP, master graph algorithms, organize research docs)..."
+            aria-label="Weekly goal"
+            value={goalTitle}
+            onChange={(e) => setGoalTitle(e.target.value)}
+          />
+          <button className="btn btn-primary btn-sm icon-btn" type="submit">
+            <Plus size={15} /> Add Goal
+          </button>
+        </form>
+
+        {weeklyGoals.length === 0 ? (
+          <p className="weekly-empty-hint">
+            No goals set for this week yet — write 1–3 clear priorities above to anchor your week.
+          </p>
+        ) : (
+          <div className="task-list weekly-goal-list">
+            {weeklyGoals.map((g) => (
+              <div key={g.id} className="task-row weekly-goal-row">
+                <input
+                  type="checkbox"
+                  aria-label={`Mark weekly goal "${g.title}" done`}
+                  checked={Boolean(g.completed)}
+                  onChange={() => handleToggleGoal(g.id)}
+                />
+                {editingGoalId === g.id ? (
+                  <div className="weekly-goal-edit">
+                    <input
+                      className="input"
+                      aria-label="Edit weekly goal"
+                      value={editingGoalText}
+                      onChange={(e) => setEditingGoalText(e.target.value)}
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleSaveGoalEdit(g.id)}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditingGoalId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <span className={g.completed ? 'task-title done' : 'task-title'}>
+                      {g.title}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Edit weekly goal "${g.title}"`}
+                      onClick={() => {
+                        setEditingGoalId(g.id);
+                        setEditingGoalText(g.title);
+                      }}
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Delete weekly goal "${g.title}"`}
+                      onClick={() => handleDeleteGoal(g.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* 7-Day Visual Week Strip */}
+        <div className="week-strip" role="group" aria-label="7-day week overview">
+          {weekDays.map((d) => {
+            const dayTasks = grouped[d.iso] || [];
+            const dayDone = dayTasks.filter((t) => t.completed).length;
+            const isToday = d.iso === today;
+            const isSelected = selectedDay === d.iso;
+            return (
+              <button
+                key={d.iso}
+                type="button"
+                className={`week-day-tile${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`}
+                aria-pressed={isSelected}
+                onClick={() => handlePickWeekDay(d.iso)}
+              >
+                <span className="week-day-name">{d.shortDay}</span>
+                <span className="week-day-num">{d.dayNum}</span>
+                <span className="week-day-count">
+                  {dayTasks.length > 0 ? `${dayDone}/${dayTasks.length}` : '·'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <form onSubmit={handleCreate} className="form-card task-form">
         <input
           className="input"
-          placeholder="What's next? e.g. Revise graph traversals, mock system design"
+          placeholder="Add a daily to-do (tip: click any day above to pick its date)..."
           aria-label="Task title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -139,6 +404,19 @@ export default function TasksPage() {
           <Plus size={16} /> Add Task
         </button>
       </form>
+
+      {selectedDay && (
+        <div className="day-filter-banner">
+          <span>Filtering daily to-dos for <strong>{formatDay(selectedDay)}</strong></span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm icon-btn"
+            onClick={() => setSelectedDay('')}
+          >
+            <X size={13} /> Show all days
+          </button>
+        </div>
+      )}
 
       {!loading && revisionItems.length > 0 && (
         <section className="revision-todo-section" aria-label="Marked for Revision">
@@ -200,7 +478,7 @@ export default function TasksPage() {
 
       {loading ? (
         <p className="loading-text">Loading...</p>
-      ) : days.length === 0 ? (
+      ) : allDays.length === 0 ? (
         <div className="empty-state">
           <span className="empty-state-icon" aria-hidden="true">
             <ListTodo size={26} strokeWidth={1.8} />
@@ -208,8 +486,16 @@ export default function TasksPage() {
           <span className="empty-state-title">Nothing planned</span>
           <span>No tasks yet — schedule your next study milestone above.</span>
         </div>
+      ) : visibleDays.length === 0 ? (
+        <div className="empty-state">
+          <span className="empty-state-icon" aria-hidden="true">
+            <ListTodo size={26} strokeWidth={1.8} />
+          </span>
+          <span className="empty-state-title">Nothing scheduled on {formatDay(selectedDay)}</span>
+          <span>Use the Add Task bar above to drop a task onto this day, or click Show all days.</span>
+        </div>
       ) : (
-        days.map((day, i) => (
+        visibleDays.map((day, i) => (
           <section key={day} className="day-section" style={{ '--i': i }}>
             <p className="day-heading">
               {formatDay(day)}

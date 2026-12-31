@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { sanitizeFileName, buildStorageKey, decodeFileName } from '../src/lib/storageKey.js';
 import { normalizeUrl, parseDate, str } from '../src/lib/http.js';
+import { isValidWeekStart, validateWeeklyGoalInput } from '../src/controllers/taskController.js';
 
 describe('storage keys', () => {
   it('replaces spaces, brackets and ampersands (the exact filename that broke Supabase)', () => {
@@ -55,5 +56,22 @@ describe('http helpers', () => {
     expect(parseDate('2026-03-04').toISOString()).toBe('2026-03-04T00:00:00.000Z');
     expect(str(5)).toBe('');
     expect(str('  hi  ')).toBe('hi');
+  });
+});
+
+describe('weekly goals validation helpers', () => {
+  it('validates YYYY-MM-DD weekStart strings and goal titles', () => {
+    expect(isValidWeekStart('2026-12-28')).toBe(true);
+    expect(isValidWeekStart('2026/12/28')).toBe(false);
+    expect(isValidWeekStart('')).toBe(false);
+
+    expect(validateWeeklyGoalInput({}).ok).toBe(false);
+    expect(validateWeeklyGoalInput({ title: 'Ship MVP', weekStart: 'bad' }).ok).toBe(false);
+    expect(
+      validateWeeklyGoalInput({ title: '  Ship project MVP  ', weekStart: '2026-12-28' }),
+    ).toEqual({
+      ok: true,
+      data: { title: 'Ship project MVP', weekStart: '2026-12-28' },
+    });
   });
 });

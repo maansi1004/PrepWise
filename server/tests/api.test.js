@@ -1174,4 +1174,30 @@ describe('universal resource manager: quick capture, pins, move, library, and ba
     expect(res.body.count).toBe(2);
     expect(res.body.resources).toHaveLength(2);
   });
+
+  it('creates, edits, toggles, filters by weekStart, and isolates weekly goals', async () => {
+    const g1 = await alice.post('/api/tasks/weekly-goals').send({
+      title: 'Finish distributed caching notes',
+      weekStart: '2026-12-28',
+    });
+    expect(g1.status).toBe(201);
+    expect(g1.body).toMatchObject({
+      title: 'Finish distributed caching notes',
+      weekStart: '2026-12-28',
+      completed: false,
+    });
+
+    expect((await bob.get('/api/tasks/weekly-goals?weekStart=2026-12-28')).body).toEqual([]);
+    expect((await bob.patch(`/api/tasks/weekly-goals/${g1.body.id}/toggle`)).status).toBe(404);
+
+    const toggled = await alice.patch(`/api/tasks/weekly-goals/${g1.body.id}/toggle`);
+    expect(toggled.body.completed).toBe(true);
+
+    const renamed = await alice
+      .patch(`/api/tasks/weekly-goals/${g1.body.id}`)
+      .send({ title: 'Ship caching benchmark' });
+    expect(renamed.body.title).toBe('Ship caching benchmark');
+
+    expect((await alice.delete(`/api/tasks/weekly-goals/${g1.body.id}`)).status).toBe(204);
+  });
 });

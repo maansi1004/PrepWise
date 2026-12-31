@@ -708,6 +708,72 @@ describe('TasksPage', () => {
       expect(screen.queryByText('Bellman-Ford negative cycles')).not.toBeInTheDocument(),
     );
   });
+
+  it('manages weekly goals and navigates weeks in the Weekly Planner section', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (url) => {
+      if (url === '/tasks') return { data: tasks };
+      if (url.startsWith('/tasks/weekly-goals')) {
+        return {
+          data: [
+            { id: 'wg-1', title: 'Organize cloud architecture bookmarks', weekStart: '2026-12-28', completed: false },
+          ],
+        };
+      }
+      return { data: [] };
+    });
+
+    renderAt(<TasksPage />);
+    const weeklySection = await screen.findByRole('region', { name: 'Weekly Planner' });
+    expect(await within(weeklySection).findByText('Organize cloud architecture bookmarks')).toBeInTheDocument();
+    expect(within(weeklySection).getByText(/0 \/ 1 weekly goal achieved/)).toBeInTheDocument();
+
+    // Add a new weekly goal
+    api.post.mockResolvedValueOnce({
+      data: { id: 'wg-2', title: 'Ship side-project MVP', weekStart: '2026-12-28', completed: false },
+    });
+    await user.type(within(weeklySection).getByLabelText('Weekly goal'), 'Ship side-project MVP');
+    await user.click(within(weeklySection).getByRole('button', { name: /Add Goal/ }));
+    expect(api.post).toHaveBeenCalledWith(
+      '/tasks/weekly-goals',
+      expect.objectContaining({ title: 'Ship side-project MVP' }),
+    );
+    expect(await within(weeklySection).findByText('Ship side-project MVP')).toBeInTheDocument();
+
+    // Toggle weekly goal done
+    api.patch.mockResolvedValueOnce({
+      data: { id: 'wg-1', title: 'Organize cloud architecture bookmarks', weekStart: '2026-12-28', completed: true },
+    });
+    await user.click(
+      within(weeklySection).getByLabelText('Mark weekly goal "Organize cloud architecture bookmarks" done'),
+    );
+    expect(api.patch).toHaveBeenCalledWith('/tasks/weekly-goals/wg-1/toggle');
+    expect(await within(weeklySection).findByText(/1 \/ 2 weekly goals achieved/)).toBeInTheDocument();
+
+    // Edit weekly goal inline
+    api.patch.mockResolvedValueOnce({
+      data: { id: 'wg-2', title: 'Ship polished MVP', weekStart: '2026-12-28', completed: false },
+    });
+    await user.click(within(weeklySection).getByLabelText('Edit weekly goal "Ship side-project MVP"'));
+    const editInput = within(weeklySection).getByLabelText('Edit weekly goal');
+    await user.clear(editInput);
+    await user.type(editInput, 'Ship polished MVP');
+    await user.click(within(weeklySection).getByRole('button', { name: 'Save' }));
+    expect(api.patch).toHaveBeenCalledWith('/tasks/weekly-goals/wg-2', { title: 'Ship polished MVP' });
+    expect(await within(weeklySection).findByText('Ship polished MVP')).toBeInTheDocument();
+
+    // Delete weekly goal
+    api.delete.mockResolvedValueOnce({});
+    await user.click(within(weeklySection).getByLabelText('Delete weekly goal "Ship polished MVP"'));
+    expect(api.delete).toHaveBeenCalledWith('/tasks/weekly-goals/wg-2');
+    await waitFor(() =>
+      expect(within(weeklySection).queryByText('Ship polished MVP')).not.toBeInTheDocument(),
+    );
+
+    // Navigate to next week
+    await user.click(within(weeklySection).getByRole('button', { name: 'Next week' }));
+    expect(within(weeklySection).getByRole('button', { name: 'This Week' })).toBeInTheDocument();
+  });
 });
 
 // ---------------------------------------------------------------- Login / Register
