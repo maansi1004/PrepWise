@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/format';
 import AuthLayout from '../components/AuthLayout';
@@ -11,6 +11,12 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const rawFrom = location.state?.from;
+  const nextDest =
+    typeof rawFrom === 'string' && rawFrom.startsWith('/') && !rawFrom.startsWith('//')
+      ? rawFrom
+      : '/dashboard';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -18,7 +24,7 @@ export default function Login() {
     setBusy(true);
     try {
       await login(email.trim(), password);
-      navigate('/dashboard');
+      navigate(nextDest);
     } catch (err) {
       setError(errorMessage(err, 'Could not log in'));
     } finally {

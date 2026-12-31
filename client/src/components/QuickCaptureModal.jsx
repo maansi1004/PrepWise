@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Zap, Paperclip, X, FolderOpen } from 'lucide-react';
 import api from '../api/axios';
 import { errorMessage } from '../lib/format';
+import BookmarkletBar from './BookmarkletBar';
 
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.avif,.bmp,.txt,.md,.csv,.docx,.pptx,.xlsx';
 
@@ -255,6 +256,8 @@ export default function QuickCaptureModal({ open, onClose }) {
             </button>
           </div>
         </form>
+
+        <BookmarkletBar onNavigate={onClose} />
       </div>
     </div>
   );

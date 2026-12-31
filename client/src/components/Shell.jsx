@@ -2,19 +2,22 @@ import { useState, useEffect } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import {
   LogOut, RefreshCw, ListTodo, NotebookPen, LayoutDashboard, Lightbulb, ArrowLeft, Brain, Code2,
-  Zap, Layers, StickyNote,
+  Zap, Layers, StickyNote, Timer,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useMarkedReviewCount } from '../lib/revisionStore';
 import { getDailyQuote } from '../lib/quotes';
 import QuickCaptureModal from './QuickCaptureModal';
 import ScratchpadDrawer from './ScratchpadDrawer';
+import FocusTimerDrawer, { useFocusTimer, formatTimerClock } from './FocusTimer';
 
 export default function Shell({ children, backTo, backLabel, folio = 'Study Desk · Vol. I' }) {
   const { user, logout } = useAuth();
   const markedCount = useMarkedReviewCount();
   const [captureOpen, setCaptureOpen] = useState(false);
   const [scratchOpen, setScratchOpen] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(false);
+  const focusTimer = useFocusTimer();
   const initial = user?.email?.[0]?.toUpperCase() || '?';
   const quote = getDailyQuote();
 
@@ -118,6 +121,16 @@ export default function Shell({ children, backTo, backLabel, folio = 'Study Desk
             <div className="folio-right">
               <button
                 type="button"
+                className={`focus-toggle-btn${timerOpen || focusTimer.running ? ' active' : ''}`}
+                aria-expanded={timerOpen}
+                aria-label="Toggle Focus Timer"
+                onClick={() => setTimerOpen((v) => !v)}
+              >
+                <Timer size={13} />
+                <span>{formatTimerClock(focusTimer.remainingSec)}</span>
+              </button>
+              <button
+                type="button"
                 className={`scratch-toggle-btn${scratchOpen ? ' active' : ''}`}
                 aria-expanded={scratchOpen}
                 onClick={() => setScratchOpen((v) => !v)}
@@ -127,6 +140,7 @@ export default function Shell({ children, backTo, backLabel, folio = 'Study Desk
               <span className="folio-stamp">{folio}</span>
             </div>
           </div>
+          <FocusTimerDrawer open={timerOpen} onClose={() => setTimerOpen(false)} />
           <ScratchpadDrawer
             open={scratchOpen}
             onClose={() => setScratchOpen(false)}

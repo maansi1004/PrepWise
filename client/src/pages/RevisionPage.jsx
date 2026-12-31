@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, FolderOpen, PartyPopper, Flame, ListTodo, BookMarked } from 'lucide-react';
+import { CheckCircle2, FolderOpen, PartyPopper, Flame, ListTodo, BookMarked, Eye, EyeOff } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import ResourceBody from '../components/ResourceBody';
@@ -22,6 +22,8 @@ export default function RevisionPage() {
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
   const [reviewed, setReviewed] = useState(0);
+  const [flipMode, setFlipMode] = useState(false);
+  const [revealedIds, setRevealedIds] = useState({});
   const initial = useRef(0);
 
   useEffect(() => {
@@ -87,6 +89,36 @@ export default function RevisionPage() {
     }
   };
 
+  // Keyboard active-recall shortcuts: Space reveals top card in Flip Mode, 1-4 rates recall.
+  useEffect(() => {
+    const topCard = queue[0];
+    if (!topCard) return undefined;
+
+    const onKeyDown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) {
+        return;
+      }
+
+      const isTopRevealed = !flipMode || Boolean(revealedIds[topCard.id]);
+      if (e.code === 'Space' && flipMode && !isTopRevealed) {
+        e.preventDefault();
+        setRevealedIds((prev) => ({ ...prev, [topCard.id]: true }));
+        return;
+      }
+
+      if (['1', '2', '3', '4'].includes(e.key) && isTopRevealed && !busyId) {
+        e.preventDefault();
+        const chosen = RATINGS[Number(e.key) - 1];
+        if (chosen) handleRate(topCard, chosen.key);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [queue, flipMode, revealedIds, busyId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const total = initial.current || 0;
   const pct = total ? Math.round((reviewed / total) * 100) : 0;
 
@@ -105,6 +137,20 @@ export default function RevisionPage() {
               <Flame size={13} />
               <span>{markedCount} marked for review</span>
             </span>
+            {queue.length > 0 && (
+              <button
+                type="button"
+                className={`marked-filter-chip${flipMode ? ' active' : ''}`}
+                aria-pressed={flipMode}
+                onClick={() => {
+                  setFlipMode((v) => !v);
+                  setRevealedIds({});
+                }}
+              >
+                {flipMode ? <Eye size={13} /> : <EyeOff size={13} />}
+                <span>{flipMode ? 'Active Recall ON (Space / 1–4)' : 'Active Recall (Flip Cards)'}</span>
+              </button>
+            )}
             {markedCount > 0 && (
               <Link to="/tasks" className="btn btn-ghost btn-sm icon-btn">
                 <ListTodo size={13} /> View in To-Do list
@@ -177,32 +223,63 @@ export default function RevisionPage() {
                   )}
                 </div>
 
-                <ResourceBody r={r} />
+                {flipMode && !revealedIds[r.id] ? (
+                  <div className="flip-hidden-box">
+                    <p className="meta" style={{ margin: '0 0 10px' }}>
+                      Think through your answer out loud before flipping the card.
+                    </p>
+                    <div className="action-row" style={{ marginTop: 0, borderTop: 0, paddingTop: 0 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm icon-btn"
+                        onClick={() => setRevealedIds((prev) => ({ ...prev, [r.id]: true }))}
+                      >
+                        <Eye size={13} /> Reveal Answer {i === 0 ? '(Space)' : ''}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm icon-btn"
+                        disabled={busyId === r.id}
+                        onClick={() => handleMoveOutOfRevise(r, 'reference')}
+                      >
+                        <BookMarked size={13} /> Keep as Reference
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <ResourceBody r={r} />
 
-                <p className="prompt-label">How well did you know this?</p>
-                <div className="action-row" style={{ marginTop: 0, borderTop: 0, paddingTop: 0 }}>
-                  {RATINGS.map(({ key, label, cls }) => (
-                    <button
-                      key={key}
-                      className={`btn btn-sm ${cls}`}
-                      disabled={busyId === r.id}
-                      onClick={() => handleRate(r, key)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                  <Link to={`/categories/${r.categoryId}`} className="btn btn-ghost btn-sm icon-btn">
-                    <FolderOpen size={13} /> Open category
-                  </Link>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm icon-btn"
-                    disabled={busyId === r.id}
-                    onClick={() => handleMoveOutOfRevise(r, 'reference')}
-                  >
-                    <BookMarked size={13} /> Keep as Reference
-                  </button>
-                </div>
+                    <p className="prompt-label">How well did you know this?</p>
+                    <div className="action-row" style={{ marginTop: 0, borderTop: 0, paddingTop: 0 }}>
+                      {RATINGS.map(({ key, label, cls }, idx) => (
+                        <button
+                          key={key}
+                          className={`btn btn-sm ${cls}`}
+                          disabled={busyId === r.id}
+                          aria-keyshortcuts={String(idx + 1)}
+                          onClick={() => handleRate(r, key)}
+                        >
+                          {label}
+                          {flipMode && i === 0 && (
+                            <kbd className="rate-kbd" aria-hidden="true">{idx + 1}</kbd>
+                          )}
+                        </button>
+                      ))}
+                      <Link to={`/categories/${r.categoryId}`} className="btn btn-ghost btn-sm icon-btn">
+                        <FolderOpen size={13} /> Open category
+                      </Link>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm icon-btn"
+                        disabled={busyId === r.id}
+                        onClick={() => handleMoveOutOfRevise(r, 'reference')}
+                      >
+                        <BookMarked size={13} /> Keep as Reference
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             );
           })}

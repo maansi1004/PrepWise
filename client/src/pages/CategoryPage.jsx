@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import {
   Plus, Pencil, CheckCircle2, Trash2, Sparkles, Inbox, Search, StickyNote, Link2, FileText,
   Image, Paperclip, Presentation, FileSpreadsheet, Layers, Brain, Flame, Star, FolderInput,
-  Download, ListPlus,
+  Download, ListPlus, Share2, Copy, Check, ExternalLink,
 } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
@@ -78,6 +78,12 @@ export default function CategoryPage() {
   const [moveCategories, setMoveCategories] = useState([]);
   const [moveCategoryId, setMoveCategoryId] = useState('');
   const [moveBusy, setMoveBusy] = useState(false);
+
+  // Lazy Share-Folder panel state (loaded only when user clicks Share)
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareInfo, setShareInfo] = useState(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
 
   const [error, setError] = useState('');
   const [pageError, setPageError] = useState('');
@@ -206,6 +212,59 @@ export default function CategoryPage() {
       );
     } catch (err) {
       setPageError(errorMessage(err, 'Could not update card status'));
+    }
+  };
+
+  const toggleSharePanel = async () => {
+    const nextOpen = !shareOpen;
+    setShareOpen(nextOpen);
+    if (nextOpen && shareInfo === null) {
+      setShareBusy(true);
+      try {
+        const res = await api.get(`/categories/${categoryId}/share`);
+        setShareInfo(res.data);
+      } catch (err) {
+        setPageError(errorMessage(err, 'Could not load share status'));
+      } finally {
+        setShareBusy(false);
+      }
+    }
+  };
+
+  const handleEnableShare = async () => {
+    setShareBusy(true);
+    setPageError('');
+    try {
+      const res = await api.post(`/categories/${categoryId}/share`);
+      setShareInfo(res.data);
+    } catch (err) {
+      setPageError(errorMessage(err, 'Could not create public share link'));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const handleRevokeShare = async () => {
+    setShareBusy(true);
+    setPageError('');
+    try {
+      await api.delete(`/categories/${categoryId}/share`);
+      setShareInfo({ shared: false, token: null });
+      setShareCopied(false);
+    } catch (err) {
+      setPageError(errorMessage(err, 'Could not stop sharing folder'));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const copyShareUrl = async (url) => {
+    try {
+      await navigator.clipboard?.writeText(url);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 1800);
+    } catch {
+      // Clipboard restricted
     }
   };
 
@@ -462,7 +521,77 @@ export default function CategoryPage() {
             </Link>
           </>
         )}
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm icon-btn"
+          aria-expanded={shareOpen}
+          onClick={toggleSharePanel}
+        >
+          <Share2 size={13} /> Share Folder
+        </button>
       </div>
+
+      {shareOpen && (
+        <section className="share-folder-panel" aria-label="Share Folder">
+          {shareBusy && !shareInfo ? (
+            <span className="meta">Checking share link...</span>
+          ) : shareInfo?.shared && shareInfo?.token ? (
+            <div className="share-active-row">
+              <div className="share-url-wrap">
+                <span className="field-label" style={{ marginBottom: 2 }}>
+                  Public Read-Only Link (anyone with link can view &amp; clone)
+                </span>
+                <input
+                  className="input share-url-input"
+                  aria-label="Public share URL"
+                  readOnly
+                  value={`${window.location.origin}/share/${shareInfo.token}`}
+                />
+              </div>
+              <div className="share-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm icon-btn"
+                  onClick={() => copyShareUrl(`${window.location.origin}/share/${shareInfo.token}`)}
+                >
+                  {shareCopied ? <><Check size={13} /> Copied Link</> : <><Copy size={13} /> Copy Link</>}
+                </button>
+                <Link
+                  to={`/share/${shareInfo.token}`}
+                  className="btn btn-ghost btn-sm icon-btn"
+                >
+                  <ExternalLink size={13} /> Preview
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={shareBusy}
+                  onClick={handleRevokeShare}
+                >
+                  Stop Sharing
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="share-inactive-row">
+              <div>
+                <strong>Share this folder publicly</strong>
+                <p className="meta" style={{ margin: '2px 0 0' }}>
+                  Generate a clean read-only link for classmates, teammates, or recruiters — with a 1-click &ldquo;Copy Folder to My PrepAll&rdquo; button.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm icon-btn"
+                disabled={shareBusy}
+                onClick={handleEnableShare}
+              >
+                <Share2 size={13} /> Create Public Link
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
       {!loading && (statusCounts.to_read > 0 || statusCounts.reference > 0 || statusCounts.archived > 0) && (
         <div className="library-filter-bar" role="group" aria-label="Filter by card mode">

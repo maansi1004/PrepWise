@@ -1227,4 +1227,37 @@ describe('universal resource manager: quick capture, pins, move, library, and ba
       .send({ rating: 'hard' });
     expect((await alice.get('/api/revision')).body.map((r) => r.id)).toContain(captured.body.id);
   });
+
+  it('creates public read-only folder share links, lets another user clone the pack, and revokes cleanly', async () => {
+    const { category } = await mkWorld(alice, 'DevOps', 'Docker Commands');
+    await mkNote(alice, category.id, {
+      title: 'Prune unused containers',
+      topic: 'Docker',
+      content: '```bash\ndocker system prune -f\n```',
+    });
+
+    expect((await bob.post(`/api/categories/${category.id}/share`)).status).toBe(404);
+    const shared = await alice.post(`/api/categories/${category.id}/share`);
+    expect(shared.status).toBe(201);
+    expect(shared.body.shared).toBe(true);
+    expect(shared.body.token).toBeTruthy();
+
+    // Unauthenticated visitor can read the shared folder
+    const pub = await anon.get(`/api/public/shares/${shared.body.token}`);
+    expect(pub.status).toBe(200);
+    expect(pub.body.categoryName).toBe('Docker Commands');
+    expect(pub.body.resources[0].title).toBe('Prune unused containers');
+
+    // Bob can clone the shared folder into his own workspace
+    const cloned = await bob.post(`/api/public/shares/${shared.body.token}/clone`);
+    expect(cloned.status).toBe(201);
+    expect(cloned.body.count).toBe(1);
+    const bobResources = await bob.get(`/api/categories/${cloned.body.categoryId}/resources`);
+    expect(bobResources.body[0].title).toBe('Prune unused containers');
+    expect(bobResources.body[0].status).toBe('reference');
+
+    // Alice revokes sharing -> public link immediately 404s
+    expect((await alice.delete(`/api/categories/${category.id}/share`)).status).toBe(204);
+    expect((await anon.get(`/api/public/shares/${shared.body.token}`)).status).toBe(404);
+  });
 });

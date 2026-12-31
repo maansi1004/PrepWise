@@ -20,7 +20,7 @@ beforeEach(() => {
 describe('routing and route guards', () => {
   it('sends signed-out visitors to the login page from any protected URL', () => {
     auth.user = null;
-    for (const path of ['/dashboard', '/library', '/revision', '/prep', '/coding', '/tasks', '/subjects/x', '/categories/y']) {
+    for (const path of ['/dashboard', '/library', '/capture', '/revision', '/prep', '/coding', '/tasks', '/subjects/x', '/categories/y']) {
       window.history.pushState({}, '', path);
       const { unmount } = render(<App />);
       expect(screen.getByText('Welcome back'), path).toBeInTheDocument();
@@ -65,5 +65,23 @@ describe('routing and route guards', () => {
     expect(screen.getByRole('link', { name: /Interview Prep/ })).toHaveAttribute('href', '/prep');
     expect(screen.getByRole('link', { name: /Coding/ })).toHaveAttribute('href', '/coding');
     expect(screen.getByRole('link', { name: /Tasks/ })).toHaveAttribute('href', '/tasks');
+  });
+
+  it('allows signed-out visitors to open public shared folder links (/share/:token)', async () => {
+    auth.user = null;
+    api.get.mockResolvedValueOnce({
+      data: {
+        token: 'abcdefghijkl123456',
+        subjectName: 'DevOps',
+        categoryName: 'Kubernetes Pack',
+        count: 1,
+        resources: [{ id: 'r1', title: 'Pod Debugging', topic: 'K8s', content: 'kubectl describe pod' }],
+      },
+    });
+    window.history.pushState({}, '', '/share/abcdefghijkl123456');
+    render(<App />);
+    expect(await screen.findByText('Kubernetes Pack')).toBeInTheDocument();
+    expect(screen.getByText('Pod Debugging')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Sign in to Copy to My PrepAll/ })).toBeInTheDocument();
   });
 });

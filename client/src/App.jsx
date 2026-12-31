@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { supabaseConfigured } from './lib/supabase';
 import Login from './pages/Login';
@@ -11,9 +11,12 @@ import TasksPage from './pages/TasksPage';
 import InterviewPrepPage from './pages/InterviewPrepPage';
 import CodingPage from './pages/CodingPage';
 import LibraryPage from './pages/LibraryPage';
+import CapturePage from './pages/CapturePage';
+import SharedFolderPage from './pages/SharedFolderPage';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) {
     return (
       <div className="auth-page">
@@ -21,7 +24,10 @@ function ProtectedRoute({ children }) {
       </div>
     );
   }
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) {
+    const from = `${location.pathname}${location.search || ''}`;
+    return <Navigate to="/login" state={{ from }} replace />;
+  }
   return children;
 }
 
@@ -39,8 +45,10 @@ function AppRoutes() {
     <Routes>
       <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
       <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
+      <Route path="/share/:token" element={<SharedFolderPage />} />
       <Route path="/dashboard" element={guard(<Dashboard />)} />
       <Route path="/library" element={guard(<LibraryPage />)} />
+      <Route path="/capture" element={guard(<CapturePage />)} />
       <Route path="/subjects/:subjectId" element={guard(<SubjectPage />)} />
       <Route path="/categories/:categoryId" element={guard(<CategoryPage />)} />
       <Route path="/revision" element={guard(<RevisionPage />)} />

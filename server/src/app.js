@@ -10,6 +10,13 @@ import resourceRoutes from './routes/resourceRoutes.js';
 import searchRoutes from './routes/searchRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
 import codingRoutes from './routes/codingRoutes.js';
+import {
+  getCategoryShare,
+  createCategoryShare,
+  revokeCategoryShare,
+  getPublicSharedFolder,
+  clonePublicSharedFolder,
+} from './controllers/shareController.js';
 
 // `auth` and `limits` are injectable so tests can run the real app without Supabase
 // and with their own rate limits.
@@ -34,6 +41,14 @@ export function createApp({ auth = createAuthMiddleware(), limits: limitOverride
 
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
   app.get('/api/me', auth, (req, res) => res.json({ id: req.user.id, email: req.user.email }));
+
+  // Public read-only shared folder view + authenticated 1-click "Copy Folder to My PrepAll"
+  app.get('/api/public/shares/:token', getPublicSharedFolder);
+  app.post('/api/public/shares/:token/clone', auth, clonePublicSharedFolder);
+
+  app.get('/api/categories/:categoryId/share', auth, getCategoryShare);
+  app.post('/api/categories/:categoryId/share', auth, createCategoryShare);
+  app.delete('/api/categories/:categoryId/share', auth, revokeCategoryShare);
 
   app.use('/api/subjects/:subjectId/categories', categoryRoutes(auth));
   app.use('/api/subjects', subjectRoutes(auth));

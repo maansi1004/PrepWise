@@ -17,17 +17,22 @@ const { default: RevisionPage } = await import('../src/pages/RevisionPage.jsx');
 const { default: InterviewPrepPage } = await import('../src/pages/InterviewPrepPage.jsx');
 const { default: CodingPage } = await import('../src/pages/CodingPage.jsx');
 const { default: LibraryPage } = await import('../src/pages/LibraryPage.jsx');
+const { default: CapturePage } = await import('../src/pages/CapturePage.jsx');
+const { default: SharedFolderPage } = await import('../src/pages/SharedFolderPage.jsx');
 const { default: TasksPage } = await import('../src/pages/TasksPage.jsx');
 const { default: Login } = await import('../src/pages/Login.jsx');
 const { default: Register } = await import('../src/pages/Register.jsx');
 const { resetRevisionStore } = await import('../src/lib/revisionStore.js');
+const { resetFocusTimer } = await import('../src/components/FocusTimer.jsx');
 const { getDailyQuote } = await import('../src/lib/quotes.js');
 const { buildMarkdownExport, buildJsonExport } = await import('../src/lib/exportPack.js');
+const { buildClipperBookmarklet } = await import('../src/lib/bookmarklet.js');
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   resetAuth();
   resetRevisionStore();
+  resetFocusTimer();
   vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
@@ -1357,5 +1362,122 @@ describe('Universal Resource Manager features', () => {
     await user.selectOptions(screen.getByLabelText('Mode for DynamoDB Paper'), 'archived');
     expect(api.post).toHaveBeenCalledWith('/resources/read-1/status', { status: 'archived' });
     await waitFor(() => expect(screen.queryByText('DynamoDB Paper')).not.toBeInTheDocument());
+  });
+
+  it('pre-fills Web Clipper (/capture?url=&title=&note=) and generates a valid bookmarklet', async () => {
+    const user = userEvent.setup();
+    const bm = buildClipperBookmarklet('https://prepall.example.com');
+    expect(bm).toContain('javascript:void');
+    expect(bm).toContain('/capture?url=');
+
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockResolvedValueOnce({
+      data: {
+        id: 'clip-1',
+        title: 'PostgreSQL MVCC Internals',
+        summary: 'Explains tuple visibility and vacuuming.',
+        category: { id: 'c-in', name: 'Unsorted', subject: { name: 'Quick Inbox' } },
+      },
+    });
+
+    renderAt(<CapturePage />, {
+      path: '/capture?url=https%3A%2F%2Fpostgres.org%2Fmvcc&title=PostgreSQL%20MVCC%20Internals&note=xmin%20and%20xmax%20snapshot%20rules',
+      route: '/capture',
+    });
+
+    expect(await screen.findByLabelText('Webpage URL')).toHaveValue('https://postgres.org/mvcc');
+    expect(screen.getByLabelText('Webpage title')).toHaveValue('PostgreSQL MVCC Internals');
+    expect(screen.getByLabelText('Clipped notes')).toHaveValue('xmin and xmax snapshot rules');
+
+    await user.click(screen.getByRole('button', { name: /Clip to PrepAll/ }));
+    expect(api.post).toHaveBeenCalledWith('/inbox/capture', {
+      title: 'PostgreSQL MVCC Internals',
+      url: 'https://postgres.org/mvcc',
+      content: 'xmin and xmax snapshot rules',
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent(/Clipped “PostgreSQL MVCC Internals”/);
+  });
+
+  it('shares a folder in CategoryPage and clones a public SharedFolderPage pack', async () => {
+    const user = userEvent.setup();
+    api.get.mockImplementation(async (url) => {
+      if (url === '/categories/c1/resources') return { data: [] };
+      if (url === '/categories/c1/share') return { data: { shared: false, token: null } };
+      return { data: [] };
+    });
+    api.post.mockResolvedValueOnce({ data: { shared: true, token: 'sharetoken123456' } });
+
+    const { unmount } = renderAt(<CategoryPage />, { path: '/categories/c1', route: '/categories/:categoryId' });
+    await screen.findByText('No resources yet');
+    await user.click(screen.getByRole('button', { name: /Share Folder/ }));
+    await user.click(await screen.findByRole('button', { name: /Create Public Link/ }));
+
+    expect(api.post).toHaveBeenCalledWith('/categories/c1/share');
+    expect(await screen.findByLabelText('Public share URL')).toHaveValue(
+      `${window.location.origin}/share/sharetoken123456`,
+    );
+    unmount();
+
+    // Signed-in visitor opens /share/:token and clones it to their desk
+    api.get.mockResolvedValueOnce({
+      data: {
+        token: 'sharetoken123456',
+        subjectName: 'System Design',
+        categoryName: 'Caching Pack',
+        count: 1,
+        resources: [{ id: 'sr1', title: 'Write-Through vs Write-Back', topic: 'Cache', content: 'Latency vs durability.' }],
+      },
+    });
+    api.post.mockResolvedValueOnce({
+      data: { categoryId: 'cloned-cat-9', categoryName: 'Caching Pack', subjectName: 'System Design', count: 1 },
+    });
+
+    renderAt(<SharedFolderPage />, { path: '/share/sharetoken123456', route: '/share/:token' });
+    expect(await screen.findByText('Caching Pack')).toBeInTheDocument();
+    expect(screen.getByText('Write-Through vs Write-Back')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Copy Folder to My PrepAll/ }));
+    expect(api.post).toHaveBeenCalledWith('/public/shares/sharetoken123456/clone');
+    expect(await screen.findByTestId('elsewhere')).toBeInTheDocument();
+  });
+
+  it('supports Active-Recall Flip-Card mode (Space + 1-4 keys) on Revise and 25m Desk Focus Timer in Shell', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({
+      data: [
+        {
+          id: 'flip-1',
+          title: 'Q: Time complexity of heapify?',
+          topic: 'Heaps',
+          content: 'Bottom-up Floyd build-heap runs in O(n) time.',
+          categoryId: 'c1',
+          category: { name: 'Trees', subject: { name: 'DSA' } },
+        },
+      ],
+    });
+    api.post.mockResolvedValue({ data: {} });
+
+    renderAt(<RevisionPage />, { path: '/revision', route: '/revision' });
+    expect(await screen.findByText('Bottom-up Floyd build-heap runs in O(n) time.')).toBeInTheDocument();
+
+    // Toggle Active Recall Flip Mode ON -> answer hides immediately
+    await user.click(screen.getByRole('button', { name: /Active Recall \(Flip Cards\)/ }));
+    expect(screen.queryByText('Bottom-up Floyd build-heap runs in O(n) time.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reveal Answer \(Space\)/ })).toBeInTheDocument();
+
+    // Press Space to reveal answer, then press '3' (Good) to rate via keyboard
+    await user.keyboard(' ');
+    expect(await screen.findByText('Bottom-up Floyd build-heap runs in O(n) time.')).toBeInTheDocument();
+    await user.keyboard('3');
+    expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/flip-1/rate', { rating: 'good' });
+
+    // Open Desk Focus Timer from folio bar, switch preset, and start timer
+    await user.click(screen.getByRole('button', { name: 'Toggle Focus Timer' }));
+    const timerRegion = await screen.findByRole('region', { name: 'Desk Focus Timer' });
+    expect(within(timerRegion).getByText('25:00')).toBeInTheDocument();
+    await user.click(within(timerRegion).getByRole('button', { name: '45m Deep Work' }));
+    expect(within(timerRegion).getByText('45:00')).toBeInTheDocument();
+    await user.click(within(timerRegion).getByRole('button', { name: /Start Focus/ }));
+    expect(within(timerRegion).getByRole('button', { name: /Pause/ })).toBeInTheDocument();
   });
 });

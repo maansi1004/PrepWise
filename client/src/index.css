@@ -3893,3 +3893,273 @@ button.marked-filter-chip:hover {
   color: var(--ink-muted);
   background: rgba(156, 148, 136, 0.14);
 }
+
+/* ==========================================================================
+   Public Shareable Folders, 1-Click Web Clipper, Active-Recall Flip & Focus Timer
+   ========================================================================== */
+
+.share-folder-panel {
+  margin: -10px 0 20px;
+  padding: 14px 16px;
+  background: linear-gradient(180deg, #f8fbff 0%, #eef5ff 100%);
+  border: 1.5px solid rgba(36, 71, 158, 0.35);
+  border-left: 4px solid var(--blue-ink);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  animation: slideDown 0.18s ease both;
+}
+
+.share-inactive-row,
+.share-active-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.share-url-wrap {
+  flex: 1;
+  min-width: 240px;
+}
+
+.share-url-input {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: #fff;
+}
+
+.share-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.public-share-shell {
+  min-height: 100vh;
+  padding: 34px 20px 60px;
+  display: flex;
+  justify-content: center;
+}
+
+.public-share-notebook {
+  width: min(920px, 100%);
+}
+
+.public-brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-hand);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.public-share-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.public-share-ctas {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Web Clipper Bookmarklet Bar & CapturePage */
+.bookmarklet-bar {
+  margin: 14px 0 18px;
+  padding: 12px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: linear-gradient(180deg, #fffdf4 0%, #fff6d6 100%);
+  border: 1.5px dashed rgba(179, 92, 14, 0.45);
+  border-radius: var(--radius-md);
+}
+
+.capture-modal .bookmarklet-bar {
+  margin: 16px 0 0;
+}
+
+.bookmarklet-info {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bookmarklet-kicker {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--orange-ink);
+}
+
+.bookmarklet-hint {
+  margin-top: 4px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--blue-ink);
+}
+
+.bookmarklet-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bookmarklet-drag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--blue-ink);
+  border: 1.5px solid #14285e;
+  border-radius: 999px;
+  box-shadow: 1.5px 1.5px 0 #14285e;
+  cursor: grab;
+  text-decoration: none;
+}
+
+.bookmarklet-drag-pill:hover {
+  text-decoration: none;
+  color: #fff;
+  background: var(--blue-ink-hover);
+}
+
+.clipper-success-card {
+  border-left: 4px solid var(--green-ink);
+}
+
+.clipper-success-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.clipper-success-head svg {
+  color: var(--green-ink);
+  flex: none;
+}
+
+/* Active-Recall Flip-Card Cover & Shortcut Keys */
+.flip-hidden-box {
+  margin-top: 8px;
+  padding: 16px;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(248, 243, 231, 0.95) 0 10px,
+    rgba(241, 234, 218, 0.95) 10px 20px
+  );
+  border: 1.5px dashed #c8beac;
+  border-radius: 8px;
+}
+
+.rate-kbd {
+  margin-left: 5px;
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+
+/* 25m Desk Focus Timer */
+.focus-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--paper-warm);
+  border: 1px solid var(--paper-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: translate 0.12s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.focus-toggle-btn:hover,
+.focus-toggle-btn.active {
+  color: var(--green-ink);
+  background: var(--green-ink-soft);
+  border-color: rgba(33, 110, 69, 0.45);
+  translate: 0 -1px;
+}
+
+.focus-timer-drawer {
+  margin: 0 0 22px;
+  padding: 14px 16px;
+  background: linear-gradient(180deg, #f5fcf7 0%, #e7f6ec 100%);
+  border: 1.5px solid rgba(33, 110, 69, 0.35);
+  border-left: 4px solid var(--green-ink);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  animation: slideDown 0.18s ease both;
+}
+
+.focus-timer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.focus-timer-clock-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.focus-timer-clock-wrap svg {
+  color: var(--green-ink);
+}
+
+.focus-timer-clock {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--ink);
+}
+
+.focus-timer-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.focus-timer-presets,
+.focus-timer-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}

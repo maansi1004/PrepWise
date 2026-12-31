@@ -2,11 +2,12 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Layers, Search, Star, Link2, FileText, Image, StickyNote, FolderOpen,
-  FolderInput, Trash2, Download, Inbox, Tag,
+  FolderInput, Trash2, Download, Inbox, Tag, Bookmark,
 } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import ResourceBody from '../components/ResourceBody';
+import BookmarkletBar from '../components/BookmarkletBar';
 import { errorMessage, reviewLabel } from '../lib/format';
 import { buildMarkdownExport, buildJsonExport, downloadTextFile } from '../lib/exportPack';
 import { highlightFor } from '../lib/theme';
@@ -36,6 +37,7 @@ export default function LibraryPage() {
   const [typeFilter, setTypeFilter] = useState(initialFilter); // 'all' | 'pinned' | 'link' | 'file' | 'image' | 'note'
   const [statusFilter, setStatusFilter] = useState(initialStatus); // 'all' | 'to_read' | 'reference' | 'pinned_ref' | 'study' | 'archived'
   const [activeTag, setActiveTag] = useState('');
+  const [showClipperBar, setShowClipperBar] = useState(false);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -304,7 +306,17 @@ export default function LibraryPage() {
             </button>
           </>
         )}
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm icon-btn"
+          aria-expanded={showClipperBar}
+          onClick={() => setShowClipperBar((v) => !v)}
+        >
+          <Bookmark size={13} /> Web Clipper
+        </button>
       </div>
+
+      {showClipperBar && <BookmarkletBar />}
 
       <div className="library-filter-bar" role="group" aria-label="Filter by workflow status">
         {[
