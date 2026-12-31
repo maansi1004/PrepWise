@@ -1,15 +1,16 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import {
   Plus, Pencil, CheckCircle2, Trash2, Sparkles, Inbox, Search, StickyNote, Link2, FileText,
-  Image, Paperclip, Presentation, FileSpreadsheet, Layers, Brain, Flame,
+  Image, Paperclip, Presentation, FileSpreadsheet, Layers, Brain, Flame, Star, FolderInput,
+  Download, ListPlus,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import ResourceBody from '../components/ResourceBody';
 import { errorMessage, reviewLabel, isMarkedOrDue } from '../lib/format';
 import { syncCategoryResources, syncResourceRating, removeMarkedResource } from '../lib/revisionStore';
+import { buildMarkdownExport, buildJsonExport, downloadTextFile } from '../lib/exportPack';
 import { highlightFor } from '../lib/theme';
 
 const EMPTY = { title: '', topic: '', content: '', url: '' };
@@ -53,7 +54,11 @@ export default function CategoryPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [onlyMarked, setOnlyMarked] = useState(false);
+  const [onlyPinned, setOnlyPinned] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [showBatchLinks, setShowBatchLinks] = useState(false);
+  const [batchUrlsText, setBatchUrlsText] = useState('');
+  const [batchBusy, setBatchBusy] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [file, setFile] = useState(null);
@@ -61,6 +66,15 @@ export default function CategoryPage() {
   const [summarizingId, setSummarizingId] = useState(null);
   const [flashcardBusyId, setFlashcardBusyId] = useState(null);
   const [ratingOpenId, setRatingOpenId] = useState(null);
+
+  // Lazy Move-to-Folder state (loaded only when user opens Move on a card)
+  const [movingId, setMovingId] = useState(null);
+  const [moveSubjects, setMoveSubjects] = useState([]);
+  const [moveSubjectId, setMoveSubjectId] = useState('');
+  const [moveCategories, setMoveCategories] = useState([]);
+  const [moveCategoryId, setMoveCategoryId] = useState('');
+  const [moveBusy, setMoveBusy] = useState(false);
+
   const [error, setError] = useState('');
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
@@ -74,7 +88,16 @@ export default function CategoryPage() {
       .catch((err) => setPageError(errorMessage(err, 'Could not load resources')))
       .finally(() => setLoading(false));
 
-  useEffect(() => { load(); }, [categoryId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    load();
+    const onCaptured = (e) => {
+      if (e.detail?.categoryId === categoryId) {
+        setResources((prev) => [e.detail, ...prev.filter((x) => x.id !== e.detail.id)]);
+      }
+    };
+    window.addEventListener('prepall:captured', onCaptured);
+    return () => window.removeEventListener('prepall:captured', onCaptured);
+  }, [categoryId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setField = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -91,6 +114,7 @@ export default function CategoryPage() {
     setForm({ title: r.title, topic: r.topic || '', content: r.content || '', url: r.url || '' });
     setFile(null);
     setError('');
+    setShowBatchLinks(false);
     setShowForm(true);
   };
 
@@ -109,7 +133,7 @@ export default function CategoryPage() {
         if (form.content) data.append('content', form.content);
         if (form.url) data.append('url', form.url);
         if (file) data.append('file', file);
-        await api.post(base, data); // axios sets the multipart boundary itself
+        await api.post(base, data);
       }
       await load();
       closeForm();
@@ -117,6 +141,26 @@ export default function CategoryPage() {
       setError(errorMessage(err, 'Failed to save resource'));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleBatchImport = async (e) => {
+    e.preventDefault();
+    if (!batchUrlsText.trim()) return;
+    setBatchBusy(true);
+    setPageError('');
+    setNotice('');
+    try {
+      const res = await api.post(`${base}/batch-links`, { rawUrls: batchUrlsText });
+      const created = Array.isArray(res.data?.resources) ? res.data.resources : [];
+      setResources((prev) => [...created, ...prev]);
+      setBatchUrlsText('');
+      setShowBatchLinks(false);
+      setNotice(`Imported ${created.length} link${created.length === 1 ? '' : 's'} into this folder!`);
+    } catch (err) {
+      setPageError(errorMessage(err, 'Could not batch-import links'));
+    } finally {
+      setBatchBusy(false);
     }
   };
 
@@ -128,6 +172,78 @@ export default function CategoryPage() {
       removeMarkedResource(id);
     } catch (err) {
       setPageError(errorMessage(err, 'Could not delete resource'));
+    }
+  };
+
+  const handleTogglePin = async (r) => {
+    const nextPinned = !r.pinned;
+    setPageError('');
+    try {
+      const res = await api.post(`/resources/${r.id}/pin`, { pinned: nextPinned });
+      const confirmed = res.data?.pinned ?? nextPinned;
+      setResources((rs) => rs.map((x) => (x.id === r.id ? { ...x, pinned: confirmed } : x)));
+    } catch (err) {
+      setPageError(errorMessage(err, 'Could not update pin state'));
+    }
+  };
+
+  const openMovePanel = async (r) => {
+    if (movingId === r.id) {
+      setMovingId(null);
+      return;
+    }
+    setMovingId(r.id);
+    if (!moveSubjects.length) {
+      try {
+        const res = await api.get('/subjects');
+        const list = Array.isArray(res.data) ? res.data : [];
+        setMoveSubjects(list);
+        if (list[0]) {
+          setMoveSubjectId(list[0].id);
+          const catRes = await api.get(`/subjects/${list[0].id}/categories`);
+          const cats = (Array.isArray(catRes.data) ? catRes.data : []).filter((c) => c.id !== categoryId);
+          setMoveCategories(cats);
+          setMoveCategoryId(cats[0]?.id || '');
+        }
+      } catch (err) {
+        setPageError(errorMessage(err, 'Could not load folders for move'));
+      }
+    }
+  };
+
+  const handleMoveSubjectChange = async (nextSubId) => {
+    setMoveSubjectId(nextSubId);
+    setMoveCategoryId('');
+    if (!nextSubId) {
+      setMoveCategories([]);
+      return;
+    }
+    try {
+      const catRes = await api.get(`/subjects/${nextSubId}/categories`);
+      const cats = (Array.isArray(catRes.data) ? catRes.data : []).filter((c) => c.id !== categoryId);
+      setMoveCategories(cats);
+      setMoveCategoryId(cats[0]?.id || '');
+    } catch {
+      setMoveCategories([]);
+    }
+  };
+
+  const handleConfirmMove = async (r) => {
+    if (!moveCategoryId) return;
+    setMoveBusy(true);
+    setPageError('');
+    try {
+      const res = await api.post(`/resources/${r.id}/move`, { targetCategoryId: moveCategoryId });
+      setResources((rs) => rs.filter((x) => x.id !== r.id));
+      setMovingId(null);
+      const destLabel = res.data?.category?.subject?.name
+        ? `${res.data.category.subject.name} → ${res.data.category.name}`
+        : 'target folder';
+      setNotice(`Moved "${r.title}" to ${destLabel}.`);
+    } catch (err) {
+      setPageError(errorMessage(err, 'Could not move resource'));
+    } finally {
+      setMoveBusy(false);
     }
   };
 
@@ -147,7 +263,7 @@ export default function CategoryPage() {
               : new Date(Date.now() + 86400000).toISOString(),
           }
         : res.data;
-      const updated = res.data?.nextReviewDate ? res.data : fallback;
+      const updated = res.data?.nextReviewDate ? { ...existing, ...res.data } : fallback;
       setResources((rs) => rs.map((r) => (r.id === id ? updated : r)));
       syncResourceRating(updated);
       setRatingOpenId(null);
@@ -168,7 +284,7 @@ export default function CategoryPage() {
     setNotice('');
     try {
       const res = await api.post(`${base}/${r.id}/summarize`);
-      setResources((rs) => rs.map((x) => (x.id === r.id ? res.data : x)));
+      setResources((rs) => rs.map((x) => (x.id === r.id ? { ...x, ...res.data } : x)));
     } catch (err) {
       setPageError(errorMessage(err, 'Failed to generate summary'));
     } finally {
@@ -192,26 +308,53 @@ export default function CategoryPage() {
     }
   };
 
+  const handleExport = (format) => {
+    if (!filtered.length) return;
+    if (format === 'md') {
+      downloadTextFile(
+        `prepall-folder-${categoryId.slice(0, 8)}.md`,
+        buildMarkdownExport('PrepAll Folder Export', filtered),
+        'text/markdown;charset=utf-8',
+      );
+    } else {
+      downloadTextFile(
+        `prepall-folder-${categoryId.slice(0, 8)}.json`,
+        buildJsonExport('PrepAll Folder Export', filtered),
+        'application/json;charset=utf-8',
+      );
+    }
+  };
+
   const markedInFolder = useMemo(
     () => resources.filter((r) => isMarkedOrDue(r)).length,
+    [resources],
+  );
+  const pinnedInFolder = useMemo(
+    () => resources.filter((r) => r.pinned).length,
     [resources],
   );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return resources.filter((r) => {
+    const matched = resources.filter((r) => {
       if (onlyMarked && !isMarkedOrDue(r)) return false;
+      if (onlyPinned && !r.pinned) return false;
       if (!q) return true;
-      return r.title.toLowerCase().includes(q) || r.topic?.toLowerCase().includes(q);
+      return (
+        r.title.toLowerCase().includes(q) ||
+        r.topic?.toLowerCase().includes(q) ||
+        r.content?.toLowerCase().includes(q)
+      );
     });
-  }, [resources, search, onlyMarked]);
+    return [...matched].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  }, [resources, search, onlyMarked, onlyPinned]);
 
   return (
-    <Shell backTo="/dashboard" backLabel="Subjects" folio="Folder · Index Cards">
+    <Shell backTo="/dashboard" backLabel="Subjects" folio="Folder · Resource Cards">
       <header className="page-header">
         <h1 className="page-title">Resources</h1>
         <p className="page-subtitle">
-          Notes, links, diagrams, Office docs, and PDFs — all AI-summarized and searchable by meaning.
+          Notes, code snippets, bookmarks, diagrams, Office docs, and PDFs — pin favorites, move across folders, or search by meaning.
         </p>
       </header>
 
@@ -223,7 +366,7 @@ export default function CategoryPage() {
           <Search size={17} className="search-icon" />
           <input
             className="input"
-            placeholder="Filter cards by title or topic..."
+            placeholder="Filter cards by title, tag, or content..."
             aria-label="Filter resources"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -234,6 +377,17 @@ export default function CategoryPage() {
             <span className="section-count">
               {filtered.length} {filtered.length === 1 ? 'card' : 'cards'}
             </span>
+            {pinnedInFolder > 0 && (
+              <button
+                type="button"
+                className={`marked-filter-chip${onlyPinned ? ' active' : ' has-marked'}`}
+                aria-pressed={onlyPinned}
+                onClick={() => setOnlyPinned((v) => !v)}
+              >
+                <Star size={12} />
+                <span>{pinnedInFolder} pinned</span>
+              </button>
+            )}
             <button
               type="button"
               className={`marked-filter-chip${onlyMarked ? ' active' : ''}${markedInFolder > 0 ? ' has-marked' : ''}`}
@@ -242,6 +396,20 @@ export default function CategoryPage() {
             >
               <Flame size={13} />
               <span>{markedInFolder} marked for review</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm icon-btn"
+              onClick={() => handleExport('md')}
+            >
+              <Download size={13} /> Export .md
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm icon-btn"
+              onClick={() => handleExport('json')}
+            >
+              <Download size={13} /> .json
             </button>
             <Link to={`/prep?mode=quiz&categoryId=${categoryId}`} className="btn btn-ghost btn-sm icon-btn">
               <Brain size={14} /> Quiz folder
@@ -262,8 +430,8 @@ export default function CategoryPage() {
           </span>
           <span>
             {resources.length === 0
-              ? 'Clip your first note, link, image, or document card below.'
-              : 'Try a different keyword or clear the filter box.'}
+              ? 'Clip your first note, link, snippet, image, or document card below.'
+              : 'Try a different keyword or clear the active filter.'}
           </span>
         </div>
       ) : (
@@ -274,7 +442,7 @@ export default function CategoryPage() {
             return (
               <div
                 key={r.id}
-                className={r.fileName ? 'resource-card has-file' : 'resource-card'}
+                className={`${r.fileName ? 'resource-card has-file' : 'resource-card'}${r.pinned ? ' is-pinned' : ''}`}
                 style={{ '--i': i }}
               >
                 <div className="resource-card-header">
@@ -282,6 +450,11 @@ export default function CategoryPage() {
                     <TypeIcon size={15} />
                   </span>
                   <span className="resource-title">{r.title}</span>
+                  {r.pinned && (
+                    <span className="pin-pill" title="Pinned favorite">
+                      <Star size={11} className="pin-star-filled" /> Pinned
+                    </span>
+                  )}
                   {r.topic && (
                     <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
                       {r.topic}
@@ -293,10 +466,28 @@ export default function CategoryPage() {
                 <ResourceBody r={r} />
 
                 <div className="action-row">
-                  <button className="btn btn-ghost btn-sm icon-btn" onClick={() => startEdit(r)}>
+                  <button
+                    type="button"
+                    className={`btn btn-ghost btn-sm icon-btn${r.pinned ? ' pin-btn-active' : ''}`}
+                    aria-label={r.pinned ? `Unpin ${r.title}` : `Pin ${r.title}`}
+                    onClick={() => handleTogglePin(r)}
+                  >
+                    <Star size={12} className={r.pinned ? 'pin-star-filled' : ''} />
+                    {r.pinned ? 'Unpin' : 'Pin'}
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm icon-btn" onClick={() => startEdit(r)}>
                     <Pencil size={12} /> Edit
                   </button>
                   <button
+                    type="button"
+                    className="btn btn-ghost btn-sm icon-btn"
+                    aria-expanded={movingId === r.id}
+                    onClick={() => openMovePanel(r)}
+                  >
+                    <FolderInput size={12} /> Move
+                  </button>
+                  <button
+                    type="button"
                     className="btn btn-ghost btn-sm icon-btn"
                     aria-expanded={ratingOpenId === r.id}
                     onClick={() => setRatingOpenId(ratingOpenId === r.id ? null : r.id)}
@@ -305,6 +496,7 @@ export default function CategoryPage() {
                   </button>
                   {(r.fileName || r.url) && (
                     <button
+                      type="button"
                       className="btn btn-ghost btn-sm icon-btn"
                       disabled={summarizingId === r.id}
                       onClick={() => handleSummarize(r)}
@@ -315,6 +507,7 @@ export default function CategoryPage() {
                   )}
                   {(r.fileName || r.url || r.content || r.summary) && !r.title.startsWith('Q: ') && (
                     <button
+                      type="button"
                       className="btn btn-ghost btn-sm icon-btn"
                       disabled={flashcardBusyId === r.id}
                       onClick={() => handleMakeFlashcards(r)}
@@ -323,10 +516,55 @@ export default function CategoryPage() {
                       {flashcardBusyId === r.id ? 'Creating cards...' : 'Make flashcards'}
                     </button>
                   )}
-                  <button className="btn btn-danger btn-sm icon-btn" onClick={() => handleDelete(r.id)}>
+                  <button type="button" className="btn btn-danger btn-sm icon-btn" onClick={() => handleDelete(r.id)}>
                     <Trash2 size={12} /> Delete
                   </button>
                 </div>
+
+                {movingId === r.id && (
+                  <div className="move-row" role="group" aria-label={`Move ${r.title} to another folder`}>
+                    <span className="meta">Move to:</span>
+                    <select
+                      className="input move-select"
+                      aria-label="Destination subject"
+                      value={moveSubjectId}
+                      onChange={(e) => handleMoveSubjectChange(e.target.value)}
+                    >
+                      {moveSubjects.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                    <select
+                      className="input move-select"
+                      aria-label="Destination folder"
+                      value={moveCategoryId}
+                      onChange={(e) => setMoveCategoryId(e.target.value)}
+                    >
+                      {moveCategories.length === 0 ? (
+                        <option value="">No other folders in this subject</option>
+                      ) : (
+                        moveCategories.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))
+                      )}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={!moveCategoryId || moveBusy}
+                      onClick={() => handleConfirmMove(r)}
+                    >
+                      {moveBusy ? 'Moving...' : 'Move Card'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setMovingId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
 
                 {ratingOpenId === r.id && (
                   <div className="rate-row" role="group" aria-label={`Rate your recall of ${r.title}`}>
@@ -334,6 +572,7 @@ export default function CategoryPage() {
                     {RATINGS.map(([key, text, cls]) => (
                       <button
                         key={key}
+                        type="button"
                         className={`btn btn-sm ${cls}`}
                         onClick={() => handleRate(r.id, key)}
                       >
@@ -348,11 +587,50 @@ export default function CategoryPage() {
         </div>
       )}
 
-      {!showForm ? (
-        <button className="btn btn-primary icon-btn add-resource-btn" onClick={() => setShowForm(true)}>
-          <Plus size={16} /> Add Resource
-        </button>
-      ) : (
+      {!showForm && !showBatchLinks && (
+        <div className="folder-bottom-actions">
+          <button className="btn btn-primary icon-btn add-resource-btn" onClick={() => setShowForm(true)}>
+            <Plus size={16} /> Add Resource
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost icon-btn add-resource-btn"
+            onClick={() => setShowBatchLinks(true)}
+          >
+            <ListPlus size={16} /> Batch Import Links
+          </button>
+        </div>
+      )}
+
+      {showBatchLinks && (
+        <form onSubmit={handleBatchImport} className="form-card form-row" style={{ marginTop: 26 }}>
+          <h2 className="form-title">Tab-Dump Batch Link Import</h2>
+          <p className="meta" style={{ margin: '-4px 0 4px' }}>
+            Paste up to 15 public URLs (one per line). PrepAll extracts readable text, tags, and indexes them automatically.
+          </p>
+          <textarea
+            className="textarea"
+            aria-label="Batch URLs"
+            placeholder={'https://developer.mozilla.org/...\nhttps://github.com/...\nhttps://...'}
+            value={batchUrlsText}
+            onChange={(e) => setBatchUrlsText(e.target.value)}
+          />
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button type="submit" className="btn btn-primary" disabled={batchBusy || !batchUrlsText.trim()}>
+              {batchBusy ? 'Importing links...' : 'Import All Links'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => { setShowBatchLinks(false); setBatchUrlsText(''); }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {showForm && (
         <form onSubmit={handleSubmit} className="form-card form-row" style={{ marginTop: 26 }}>
           <h2 className="form-title">{editingId ? 'Edit index card' : 'New index card'}</h2>
           {error && <div className="auth-error" role="alert">{error}</div>}
@@ -361,17 +639,17 @@ export default function CategoryPage() {
               <span className="field-label">Card Title</span>
               <input
                 className="input"
-                placeholder="e.g. Dijkstra's Algorithm"
+                placeholder="e.g. Docker Compose Cheat Sheet"
                 aria-label="Title"
                 value={form.title}
                 onChange={setField('title')}
               />
             </div>
             <div>
-              <span className="field-label">Topic Highlight</span>
+              <span className="field-label">Topic / Tag</span>
               <input
                 className="input"
-                placeholder="Blank = AI suggests one from your file"
+                placeholder="Blank = AI suggests one from your file or link"
                 aria-label="Topic"
                 value={form.topic}
                 onChange={setField('topic')}
@@ -379,10 +657,10 @@ export default function CategoryPage() {
             </div>
           </div>
           <div>
-            <span className="field-label">Study Notes</span>
+            <span className="field-label">Notes, Markdown, or ```code``` Snippets</span>
             <textarea
               className="textarea"
-              placeholder="Key takeaways, complexities, edge cases, or talking points..."
+              placeholder="Supports Markdown headings, lists, checkboxes (- [ ] item), and copyable ```code``` blocks..."
               aria-label="Content"
               value={form.content}
               onChange={setField('content')}

@@ -9,6 +9,8 @@ import CategoryPage from './pages/CategoryPage';
 import RevisionPage from './pages/RevisionPage';
 import TasksPage from './pages/TasksPage';
 import InterviewPrepPage from './pages/InterviewPrepPage';
+import CodingPage from './pages/CodingPage';
+import LibraryPage from './pages/LibraryPage';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -38,10 +40,12 @@ function AppRoutes() {
       <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
       <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
       <Route path="/dashboard" element={guard(<Dashboard />)} />
+      <Route path="/library" element={guard(<LibraryPage />)} />
       <Route path="/subjects/:subjectId" element={guard(<SubjectPage />)} />
       <Route path="/categories/:categoryId" element={guard(<CategoryPage />)} />
       <Route path="/revision" element={guard(<RevisionPage />)} />
       <Route path="/prep" element={guard(<InterviewPrepPage />)} />
+      <Route path="/coding" element={guard(<CodingPage />)} />
       <Route path="/tasks" element={guard(<TasksPage />)} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

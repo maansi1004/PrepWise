@@ -9,6 +9,7 @@ import categoryRoutes from './routes/categoryRoutes.js';
 import resourceRoutes from './routes/resourceRoutes.js';
 import searchRoutes from './routes/searchRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
+import codingRoutes from './routes/codingRoutes.js';
 
 // `auth` and `limits` are injectable so tests can run the real app without Supabase
 // and with their own rate limits.
@@ -38,6 +39,7 @@ export function createApp({ auth = createAuthMiddleware(), limits: limitOverride
   app.use('/api/subjects', subjectRoutes(auth));
   app.use('/api/categories/:categoryId/resources', resourceRoutes(auth, limits));
   app.use('/api/tasks', taskRoutes(auth));
+  app.use('/api/coding', codingRoutes(auth));
   app.use('/api', searchRoutes(auth, limits));
 
   app.use(notFound);

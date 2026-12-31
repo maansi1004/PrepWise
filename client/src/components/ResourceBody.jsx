@@ -1,12 +1,13 @@
 import { useRef } from 'react';
 import { Link2, FileText } from 'lucide-react';
 import api from '../api/axios';
+import MarkdownContent from './MarkdownContent';
 
 // Signed file links expire after an hour. A link is used as-is while it is fresh;
 // a page that has been open a long time asks the API for a new one on click.
 const STALE_AFTER_MS = 50 * 60 * 1000;
 
-// Shared by the category index-card list and the spaced-repetition revision deck.
+// Shared by the category index-card list, library explorer, and spaced-repetition revision deck.
 export default function ResourceBody({ r }) {
   const loadedAt = useRef(Date.now());
 
@@ -25,7 +26,7 @@ export default function ResourceBody({ r }) {
 
   return (
     <>
-      {r.content && <p className="resource-content">{r.content}</p>}
+      {r.content && <MarkdownContent text={r.content} className="resource-content" />}
       {r.summary && <p className="resource-content resource-summary">{r.summary}</p>}
       <div>
         {r.url && (

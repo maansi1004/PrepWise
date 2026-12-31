@@ -15,10 +15,14 @@ const { default: SubjectPage } = await import('../src/pages/SubjectPage.jsx');
 const { default: CategoryPage } = await import('../src/pages/CategoryPage.jsx');
 const { default: RevisionPage } = await import('../src/pages/RevisionPage.jsx');
 const { default: InterviewPrepPage } = await import('../src/pages/InterviewPrepPage.jsx');
+const { default: CodingPage } = await import('../src/pages/CodingPage.jsx');
+const { default: LibraryPage } = await import('../src/pages/LibraryPage.jsx');
 const { default: TasksPage } = await import('../src/pages/TasksPage.jsx');
 const { default: Login } = await import('../src/pages/Login.jsx');
 const { default: Register } = await import('../src/pages/Register.jsx');
 const { resetRevisionStore } = await import('../src/lib/revisionStore.js');
+const { getDailyQuote } = await import('../src/lib/quotes.js');
+const { buildMarkdownExport, buildJsonExport } = await import('../src/lib/exportPack.js');
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
@@ -897,5 +901,318 @@ describe('InterviewPrepPage', () => {
 
     await user.click(screen.getByRole('button', { name: /Retry/ }));
     expect(await screen.findByText('Recovered answer on retry!')).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------- Daily Quote & CodingPage
+
+describe('Daily motivational Desk Note quote', () => {
+  it('rotates deterministically each calendar day and renders inside the sidebar Desk Note', async () => {
+    const dayA = getDailyQuote(new Date(2026, 11, 31, 9, 0));
+    const dayASameDay = getDailyQuote(new Date(2026, 11, 31, 22, 30));
+    const dayB = getDailyQuote(new Date(2027, 0, 1, 8, 0));
+
+    expect(dayA).toEqual(dayASameDay);
+    expect(dayA.text).not.toBe(dayB.text);
+
+    api.get.mockResolvedValue({ data: [] });
+    renderAt(<Dashboard />, { path: '/dashboard', route: '/dashboard' });
+    const todayQuote = getDailyQuote();
+    const deskNote = await screen.findByLabelText('Daily motivational quote');
+    expect(within(deskNote).getByText(new RegExp(todayQuote.author))).toBeInTheDocument();
+  });
+});
+
+describe('CodingPage', () => {
+  it('logs a LeetCode question with notes, displays its 3-day review status, and reschedules or masters it', async () => {
+    const user = userEvent.setup();
+    const dueProblem = {
+      id: 'cp-1',
+      title: 'LC 207 · Course Schedule',
+      difficulty: 'medium',
+      pattern: 'BFS / DFS',
+      platformUrl: 'https://leetcode.com/problems/course-schedule/',
+      notes: 'Detect cycle via indegree Kahn topological sort.',
+      status: 'scheduled',
+      reviewCount: 0,
+      nextReviewDate: new Date(Date.now() - 3600000).toISOString(),
+    };
+    const newThreeDays = new Date(Date.now() + 3 * 86400000).toISOString();
+
+    api.get.mockImplementation(async (url) => {
+      if (url === '/coding/problems') return { data: [dueProblem] };
+      if (url === '/coding/projects') return { data: [] };
+      return { data: [] };
+    });
+
+    renderAt(<CodingPage />, { path: '/coding', route: '/coding' });
+    expect(await screen.findByText('LC 207 · Course Schedule')).toBeInTheDocument();
+    expect(screen.getByText('due for 3-day review')).toBeInTheDocument();
+
+    // Log a brand-new problem
+    api.post.mockResolvedValueOnce({
+      data: {
+        id: 'cp-2',
+        title: 'LC 146 · LRU Cache',
+        difficulty: 'hard',
+        pattern: 'Hash Map',
+        platformUrl: 'https://leetcode.com/problems/lru-cache/',
+        notes: 'HashMap + doubly linked list.',
+        status: 'scheduled',
+        reviewCount: 0,
+        nextReviewDate: newThreeDays,
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: /Log Question/ }));
+    await user.type(screen.getByLabelText('Question title'), 'LC 146 · LRU Cache');
+    await user.selectOptions(screen.getByLabelText('Difficulty'), 'hard');
+    await user.type(screen.getByLabelText('Pattern'), 'Hash Map');
+    await user.type(screen.getByLabelText('Question URL'), 'https://leetcode.com/problems/lru-cache/');
+    await user.type(screen.getByLabelText('Question notes'), 'HashMap + doubly linked list.');
+    await user.click(screen.getByRole('button', { name: /Save & Schedule 3-Day Review/ }));
+
+    expect(api.post).toHaveBeenCalledWith('/coding/problems', {
+      title: 'LC 146 · LRU Cache',
+      difficulty: 'hard',
+      pattern: 'Hash Map',
+      platformUrl: 'https://leetcode.com/problems/lru-cache/',
+      notes: 'HashMap + doubly linked list.',
+    });
+    expect(await screen.findByText('LC 146 · LRU Cache')).toBeInTheDocument();
+    expect(screen.getByText('3-day review in 3 days')).toBeInTheDocument();
+
+    // Review due problem -> +3 days
+    api.post.mockResolvedValueOnce({
+      data: { ...dueProblem, reviewCount: 1, nextReviewDate: newThreeDays },
+    });
+    const dueCard = screen.getByText('LC 207 · Course Schedule').closest('.resource-card');
+    await user.click(within(dueCard).getByRole('button', { name: /Review again in 3d/ }));
+    expect(api.post).toHaveBeenCalledWith('/coding/problems/cp-1/review', { action: 'again' });
+    expect(await screen.findByText('Reviewed 1×')).toBeInTheDocument();
+  });
+
+  it('switches to Project Ideas Space, creates a project with resources, and attaches a new resource', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+
+    renderAt(<CodingPage />, { path: '/coding', route: '/coding' });
+    await screen.findByText(/No coding questions logged yet/);
+
+    await user.click(screen.getByRole('tab', { name: /Project Ideas/ }));
+    expect(await screen.findByText(/No project ideas saved yet/)).toBeInTheDocument();
+
+    const savedProject = {
+      id: 'proj-1',
+      title: 'Distributed Rate Limiter',
+      status: 'planning',
+      techStack: ['Go', 'Redis', 'Docker'],
+      description: 'Sliding-window rate limiter middleware.',
+      resources: [
+        { id: 'res-1', title: 'Redis Lua Guide', url: 'https://redis.io/docs', note: 'Atomic counters' },
+      ],
+    };
+    api.post.mockResolvedValueOnce({ data: savedProject });
+
+    await user.click(screen.getByRole('button', { name: /New Project Idea/ }));
+    await user.type(screen.getByLabelText('Project title'), 'Distributed Rate Limiter');
+    await user.selectOptions(screen.getByLabelText('Project stage'), 'planning');
+    await user.type(screen.getByLabelText('Tech stack'), 'Go, Redis, Docker');
+    await user.type(screen.getByLabelText('Project description'), 'Sliding-window rate limiter middleware.');
+    await user.type(screen.getByLabelText('Draft resource title'), 'Redis Lua Guide');
+    await user.type(screen.getByLabelText('Draft resource URL'), 'https://redis.io/docs');
+    await user.type(screen.getByLabelText('Draft resource note'), 'Atomic counters');
+    await user.click(screen.getByRole('button', { name: /Add Link/ }));
+    await user.click(screen.getByRole('button', { name: /Save Project Idea/ }));
+
+    expect(api.post).toHaveBeenCalledWith(
+      '/coding/projects',
+      expect.objectContaining({
+        title: 'Distributed Rate Limiter',
+        status: 'planning',
+        techStack: 'Go, Redis, Docker',
+      }),
+    );
+    expect(await screen.findByText('Distributed Rate Limiter')).toBeInTheDocument();
+    expect(screen.getByText('Redis Lua Guide')).toBeInTheDocument();
+
+    // Quick-add a second resource straight on the project card
+    api.patch.mockResolvedValueOnce({
+      data: {
+        ...savedProject,
+        resources: [
+          ...savedProject.resources,
+          { id: 'res-2', title: 'System Design RFC', url: 'https://example.com/rfc', note: '' },
+        ],
+      },
+    });
+    await user.click(screen.getByRole('button', { name: /Add Resource/ }));
+    await user.type(screen.getByLabelText('New resource title for Distributed Rate Limiter'), 'System Design RFC');
+    await user.type(screen.getByLabelText('New resource URL for Distributed Rate Limiter'), 'https://example.com/rfc');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(api.patch).toHaveBeenCalledWith(
+      '/coding/projects/proj-1',
+      expect.objectContaining({
+        resources: expect.arrayContaining([
+          expect.objectContaining({ title: 'System Design RFC' }),
+        ]),
+      }),
+    );
+    expect(await screen.findByText('System Design RFC')).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------- Universal Resource Manager (Quick Capture, Scratchpad, Pins, Move, Batch Links & Library)
+
+describe('Universal Resource Manager features', () => {
+  it('opens Quick Capture from sidebar, drops an unsorted note into Quick Inbox, and autosaves Scratchpad', async () => {
+    localStorage.clear();
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+    api.post.mockResolvedValueOnce({
+      data: {
+        id: 'cap-1',
+        title: 'kubectl pod logs',
+        content: 'kubectl logs -f pod/api',
+        categoryId: 'inbox-c1',
+        category: { id: 'inbox-c1', name: 'Unsorted', subject: { id: 'inbox-s1', name: 'Quick Inbox' } },
+      },
+    });
+
+    renderAt(<Dashboard />, { path: '/dashboard', route: '/dashboard' });
+    await user.click(screen.getByRole('button', { name: /Quick Capture/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Quick Capture' });
+
+    await user.type(within(dialog).getByLabelText('Capture note'), 'kubectl logs -f pod/api');
+    await user.click(within(dialog).getByRole('button', { name: /Save to Desk/ }));
+
+    expect(api.post).toHaveBeenCalledWith('/inbox/capture', { content: 'kubectl logs -f pod/api' });
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(/Quick Inbox/);
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+
+    // Open Desk Scratchpad, autosave locally, and promote to Quick Inbox
+    api.post.mockResolvedValueOnce({
+      data: { id: 'cap-2', title: 'Brainstorm auth flow', categoryId: 'inbox-c1' },
+    });
+    await user.click(screen.getByRole('button', { name: /Scratchpad/ }));
+    const pad = await screen.findByLabelText('Scratchpad notes');
+    await user.type(pad, 'Brainstorm auth flow');
+    expect(localStorage.getItem('prepall_scratchpad_u1') || localStorage.getItem('prepall_scratchpad_maansi@test.dev')).toContain(
+      'Brainstorm auth flow',
+    );
+    await user.click(screen.getByRole('button', { name: /Save to Quick Inbox/ }));
+    expect(api.post).toHaveBeenCalledWith('/inbox/capture', { content: 'Brainstorm auth flow' });
+  });
+
+  it('pins cards, moves cards between folders, and batch-imports URLs in CategoryPage', async () => {
+    const user = userEvent.setup();
+    const card = {
+      id: 'r1',
+      title: 'Postgres Indexing Guide',
+      topic: 'SQL',
+      content: 'Use GIN for JSONB.',
+      url: null,
+      fileUrl: null,
+      pinned: false,
+      dateRevised: null,
+      nextReviewDate: null,
+    };
+    api.get.mockImplementation(async (url) => {
+      if (url === '/categories/c1/resources') return { data: [card] };
+      if (url === '/subjects') return { data: [{ id: 's1', name: 'Backend' }] };
+      if (url === '/subjects/s1/categories') return { data: [{ id: 'c1', name: 'Inbox' }, { id: 'c2', name: 'Postgres' }] };
+      return { data: [] };
+    });
+
+    renderAt(<CategoryPage />, { path: '/categories/c1', route: '/categories/:categoryId' });
+    await screen.findByText('Postgres Indexing Guide');
+
+    // Pin card
+    api.post.mockResolvedValueOnce({ data: { id: 'r1', pinned: true } });
+    await user.click(screen.getByRole('button', { name: 'Pin Postgres Indexing Guide' }));
+    expect(api.post).toHaveBeenCalledWith('/resources/r1/pin', { pinned: true });
+    expect(await screen.findByText('Pinned')).toBeInTheDocument();
+
+    // Batch import tab URLs
+    api.post.mockResolvedValueOnce({
+      data: {
+        count: 2,
+        resources: [
+          { id: 'b1', title: 'MDN Fetch', topic: 'Web', url: 'https://developer.mozilla.org/fetch', pinned: false },
+          { id: 'b2', title: 'Node Streams', topic: 'Node', url: 'https://nodejs.org/streams', pinned: false },
+        ],
+      },
+    });
+    await user.click(screen.getByRole('button', { name: /Batch Import Links/ }));
+    await user.type(
+      screen.getByLabelText('Batch URLs'),
+      'https://developer.mozilla.org/fetch\nhttps://nodejs.org/streams',
+    );
+    await user.click(screen.getByRole('button', { name: 'Import All Links' }));
+    expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/batch-links', {
+      rawUrls: 'https://developer.mozilla.org/fetch\nhttps://nodejs.org/streams',
+    });
+    expect(await screen.findByText('MDN Fetch')).toBeInTheDocument();
+
+    // Move card to another folder
+    api.post.mockResolvedValueOnce({
+      data: { ...card, categoryId: 'c2', category: { id: 'c2', name: 'Postgres', subject: { name: 'Backend' } } },
+    });
+    const pgCard = screen.getByText('Postgres Indexing Guide').closest('.resource-card');
+    await user.click(within(pgCard).getByRole('button', { name: /Move/ }));
+    await screen.findByRole('option', { name: 'Postgres' });
+    await user.click(within(pgCard).getByRole('button', { name: 'Move Card' }));
+    expect(api.post).toHaveBeenCalledWith('/resources/r1/move', { targetCategoryId: 'c2' });
+    await waitFor(() => expect(screen.queryByText('Postgres Indexing Guide')).not.toBeInTheDocument());
+  });
+
+  it('filters across All Resources in LibraryPage by media type and topic tag, and formats exports', async () => {
+    const user = userEvent.setup();
+    const items = [
+      {
+        id: 'l1',
+        title: 'Cloudflare Workers Docs',
+        topic: 'Edge',
+        url: 'https://developers.cloudflare.com/workers/',
+        pinned: true,
+        categoryId: 'c1',
+        category: { name: 'Cloud', subject: { name: 'Infra' } },
+      },
+      {
+        id: 'n1',
+        title: 'SSH Tunnel Command',
+        topic: 'Linux',
+        content: '`ssh -L 5432:localhost:5432 prod`',
+        url: null,
+        pinned: false,
+        categoryId: 'c2',
+        category: { name: 'CLI', subject: { name: 'Snippets' } },
+      },
+    ];
+    api.get.mockResolvedValue({ data: items });
+
+    renderAt(<LibraryPage />, { path: '/library', route: '/library' });
+    expect(await screen.findByText('Cloudflare Workers Docs')).toBeInTheDocument();
+    expect(screen.getByText('SSH Tunnel Command')).toBeInTheDocument();
+
+    // Filter to Links only
+    await user.click(screen.getByRole('button', { name: /^Links \(1\)/ }));
+    expect(screen.getByText('Cloudflare Workers Docs')).toBeInTheDocument();
+    expect(screen.queryByText('SSH Tunnel Command')).not.toBeInTheDocument();
+
+    // Switch back to All, then filter by #Linux tag chip
+    await user.click(screen.getByRole('button', { name: /^All \(2\)/ }));
+    await user.click(screen.getByRole('button', { name: /#Linux/ }));
+    expect(screen.getByText('SSH Tunnel Command')).toBeInTheDocument();
+    expect(screen.queryByText('Cloudflare Workers Docs')).not.toBeInTheDocument();
+
+    // Portable Markdown & JSON export builders preserve content and metadata
+    const mdOut = buildMarkdownExport('Test Pack', items);
+    expect(mdOut).toContain('## Cloudflare Workers Docs ★');
+    expect(mdOut).toContain('ssh -L 5432:localhost:5432 prod');
+    const jsonOut = JSON.parse(buildJsonExport('Test Pack', items));
+    expect(jsonOut.count).toBe(2);
+    expect(jsonOut.resources[0].pinned).toBe(true);
   });
 });

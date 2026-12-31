@@ -4,6 +4,7 @@ import {
   getResources, createResource, updateResource, deleteResource,
   summarizeResource, generateResourceFlashcards, rateResource, getFileUrl,
 } from '../controllers/resourceController.js';
+import { batchImportLinks } from '../controllers/libraryController.js';
 
 // Mounted at /api/categories/:categoryId/resources
 export default function resourceRoutes(auth, limits) {
@@ -11,6 +12,7 @@ export default function resourceRoutes(auth, limits) {
   router.use(auth);
   router.get('/', getResources);
   router.post('/', limits.upload, upload.single('file'), createResource);
+  router.post('/batch-links', limits.upload, batchImportLinks);
   router.patch('/:id', updateResource);
   router.delete('/:id', deleteResource);
   router.get('/:id/file-url', getFileUrl);

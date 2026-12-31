@@ -72,4 +72,31 @@ describe('ResourceBody signed file links', () => {
     expect(screen.getByRole('link', { name: 'https://example.com' })).toBeInTheDocument();
     expect(screen.queryByText(/link unavailable/)).not.toBeInTheDocument();
   });
+
+  it('renders Markdown headings, checklists, and copyable fenced code blocks safely', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const md = [
+      '## Docker Setup',
+      '- [x] Install engine',
+      '- [ ] Run container',
+      '```bash',
+      'docker compose up -d',
+      '```',
+    ].join('\n');
+
+    render(<ResourceBody r={{ id: 'm1', title: 'Docker', content: md }} />);
+    expect(screen.getByText('Docker Setup')).toBeInTheDocument();
+    expect(screen.getByText('Install engine')).toBeInTheDocument();
+    expect(screen.getByText('docker compose up -d')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Copy code snippet' }));
+    expect(writeText).toHaveBeenCalledWith('docker compose up -d');
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+  });
 });

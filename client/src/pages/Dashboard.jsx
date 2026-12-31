@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Plus, Search, Pencil, Trash2, BookOpen, Flame, CalendarCheck, NotebookPen, ArrowUpRight, X,
+  Plus, Search, Pencil, Trash2, BookOpen, Flame, CalendarCheck, NotebookPen, ArrowUpRight, X, Star,
 } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
@@ -10,7 +10,7 @@ import { errorMessage, todayLocalISO, isMarkedOrDue } from '../lib/format';
 import { syncRevisionQueue } from '../lib/revisionStore';
 import { greeting, highlightFor, noteColor, subjectIcon, tilt } from '../lib/theme';
 
-const SUBJECT_PRESETS = ['DSA', 'System Design', 'DBMS', 'Operating Systems', 'Behavioral'];
+const SUBJECT_PRESETS = ['Quick Inbox', 'Reading List', 'Code & Snippets', 'Work & Research', 'System Design', 'DSA'];
 
 // Keyword and semantic endpoints return different shapes; normalize for one list.
 function normalize(mode, r) {
@@ -41,6 +41,7 @@ export default function Dashboard() {
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
   const [stats, setStats] = useState({ due: null, unreviewed: 0, today: null });
+  const [pinnedCards, setPinnedCards] = useState([]);
 
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState('keyword'); // 'keyword' | 'meaning'
@@ -58,7 +59,11 @@ export default function Dashboard() {
       .finally(() => setLoading(false));
 
     let alive = true;
-    Promise.all([fetchList('/revision'), fetchList('/tasks')]).then(([due, tasks]) => {
+    Promise.all([
+      fetchList('/revision'),
+      fetchList('/tasks'),
+      fetchList('/resources?pinned=true'),
+    ]).then(([due, tasks, pinned]) => {
       if (!alive) return;
       if (due) syncRevisionQueue(due);
       const validDue = due ? due.filter((r) => r && r.categoryId) : null;
@@ -71,6 +76,9 @@ export default function Dashboard() {
         unreviewed,
         today: todays ? { done: todays.filter((t) => t.completed).length, total: todays.length } : null,
       });
+      if (Array.isArray(pinned)) {
+        setPinnedCards(pinned.filter((r) => r && r.pinned === true && r.categoryId).slice(0, 6));
+      }
     });
     return () => { alive = false; };
   }, []);
@@ -167,7 +175,7 @@ export default function Dashboard() {
         </p>
         <h1 className="page-title">Your Subjects</h1>
         <p className="page-subtitle">
-          Everything you&apos;re prepping, organized into subject notebooks and searchable across your entire desk.
+          Your personal hub for scattered links, documents, snippets, notes, and study topics — organized into spaces and searchable across your entire desk.
         </p>
       </header>
 
@@ -291,6 +299,45 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+
+      {pinnedCards.length > 0 && (
+        <section className="pinned-desk-section" aria-label="Pinned Favorites">
+          <div className="pinned-desk-head">
+            <h2 className="section-label" style={{ margin: 0 }}>
+              <Star size={20} />
+              <span>Pinned on Your Desk</span>
+              <span className="section-count">{pinnedCards.length}</span>
+            </h2>
+            <Link to="/library?filter=pinned" className="btn btn-ghost btn-sm icon-btn">
+              View all in Library &rarr;
+            </Link>
+          </div>
+          <div className="pinned-grid">
+            {pinnedCards.map((r) => (
+              <Link
+                key={r.id}
+                to={`/categories/${r.categoryId}`}
+                className="pinned-mini-card"
+              >
+                <div className="pinned-mini-top">
+                  <Star size={13} className="pin-star-filled" />
+                  <span className="pinned-mini-title">{r.title}</span>
+                  {r.topic && (
+                    <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
+                      {r.topic}
+                    </span>
+                  )}
+                </div>
+                {r.category?.subject?.name && (
+                  <span className="meta">
+                    {r.category.subject.name} &rarr; {r.category.name}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <h2 className="section-label">
         <NotebookPen size={22} />

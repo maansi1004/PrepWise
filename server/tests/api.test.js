@@ -1067,3 +1067,111 @@ describe('AI interview prep: RAG chat, mock quiz, answer critique, and atomic fl
     expect(fc.body.cards.length).toBeGreaterThan(0);
   });
 });
+
+// ------------------------------------------------------------------ coding hub (leetcode 3-day tracker & project ideas)
+
+describe('coding workspace: 3-day practice tracker and project ideas', () => {
+  it('logs a coding question with an automatic 3-day review date, reviews it, and isolates per user', async () => {
+    const created = await alice.post('/api/coding/problems').send({
+      title: 'LC 146 · LRU Cache',
+      difficulty: 'medium',
+      pattern: 'Hash Map + Doubly Linked List',
+      platformUrl: 'leetcode.com/problems/lru-cache',
+      notes: 'Keep sentinel head and tail nodes to avoid null checks.',
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.platformUrl).toBe('https://leetcode.com/problems/lru-cache');
+    expect(created.body.status).toBe('scheduled');
+    const days = (new Date(created.body.nextReviewDate) - Date.now()) / 86400000;
+    expect(days).toBeGreaterThan(2.98);
+    expect(days).toBeLessThan(3.02);
+
+    expect((await bob.get('/api/coding/problems')).body).toEqual([]);
+    expect((await bob.delete(`/api/coding/problems/${created.body.id}`)).status).toBe(404);
+
+    const reviewedAgain = await alice
+      .post(`/api/coding/problems/${created.body.id}/review`)
+      .send({ action: 'again' });
+    expect(reviewedAgain.status).toBe(200);
+    expect(reviewedAgain.body.reviewCount).toBe(1);
+    expect(reviewedAgain.body.status).toBe('scheduled');
+
+    const mastered = await alice
+      .post(`/api/coding/problems/${created.body.id}/review`)
+      .send({ action: 'mastered' });
+    expect(mastered.body.status).toBe('mastered');
+    expect(mastered.body.nextReviewDate).toBeNull();
+  });
+
+  it('stores project ideas with tech stack tags and related build resources', async () => {
+    const created = await alice.post('/api/coding/projects').send({
+      title: 'Realtime Collaborative Codepad',
+      status: 'planning',
+      techStack: 'React, Yjs, WebSockets, Postgres',
+      description: 'CRDT-backed collaborative interview editor.',
+      resources: [
+        { title: 'Yjs CRDT Docs', url: 'docs.yjs.dev', note: 'Shared types reference' },
+      ],
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.techStack).toEqual(['React', 'Yjs', 'WebSockets', 'Postgres']);
+    expect(created.body.resources[0]).toMatchObject({
+      title: 'Yjs CRDT Docs',
+      url: 'https://docs.yjs.dev',
+      note: 'Shared types reference',
+    });
+
+    expect((await bob.get('/api/coding/projects')).body).toEqual([]);
+    expect((await bob.patch(`/api/coding/projects/${created.body.id}`).send({ status: 'shipped' })).status).toBe(404);
+
+    const updated = await alice
+      .patch(`/api/coding/projects/${created.body.id}`)
+      .send({ status: 'building' });
+    expect(updated.body.status).toBe('building');
+  });
+});
+
+// ------------------------------------------------------------------ universal resource manager (inbox, pins, move, library, batch links)
+
+describe('universal resource manager: quick capture, pins, move, library, and batch links', () => {
+  it('quick-captures into auto-created Quick Inbox -> Unsorted, pins, moves folder, and isolates users', async () => {
+    const captured = await alice.post('/api/inbox/capture').send({
+      content: '# Useful Git Rebase Command\n```bash\ngit rebase -i HEAD~3\n```',
+      topic: 'git',
+    });
+    expect(captured.status).toBe(201);
+    expect(captured.body.title).toBe('Useful Git Rebase Command');
+    expect(captured.body.category.subject.name).toBe('Quick Inbox');
+    expect(captured.body.category.name).toBe('Unsorted');
+
+    // Pinning toggles and isolates per user
+    expect((await bob.post(`/api/resources/${captured.body.id}/pin`).send({})).status).toBe(404);
+    const pinRes = await alice.post(`/api/resources/${captured.body.id}/pin`).send({ pinned: true });
+    expect(pinRes.body).toEqual({ id: captured.body.id, pinned: true });
+
+    const pinnedList = await alice.get('/api/resources?pinned=true');
+    expect(pinnedList.body.map((r) => r.id)).toEqual([captured.body.id]);
+
+    // Move to another folder owned by alice
+    const dest = await mkWorld(alice, 'Dev Tools', 'Git');
+    expect(
+      (await bob.post(`/api/resources/${captured.body.id}/move`).send({ targetCategoryId: dest.category.id })).status,
+    ).toBe(404);
+    const moved = await alice
+      .post(`/api/resources/${captured.body.id}/move`)
+      .send({ targetCategoryId: dest.category.id });
+    expect(moved.status).toBe(200);
+    expect(moved.body.categoryId).toBe(dest.category.id);
+    expect(moved.body.pinned).toBe(true);
+  });
+
+  it('batch-imports multiple tab URLs into a folder', async () => {
+    const { category } = await mkWorld(alice, 'Reading List', 'Web');
+    const res = await alice.post(`/api/categories/${category.id}/resources/batch-links`).send({
+      rawUrls: 'https://example.com/guide-one\nhttps://example.com/guide-two',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.count).toBe(2);
+    expect(res.body.resources).toHaveLength(2);
+  });
+});

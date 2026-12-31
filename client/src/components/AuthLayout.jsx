@@ -2,10 +2,10 @@ import { FolderOpen, RefreshCw, Sparkles, Search } from 'lucide-react';
 import { noteColor, tilt } from '../lib/theme';
 
 const NOTES = [
-  [FolderOpen, 'Structured by subject, folder & index card'],
-  [RefreshCw, 'Adaptive SM-2 spaced repetition queue'],
-  [Sparkles, 'Instant AI summaries & topic tags on PDFs'],
-  [Search, 'Fast keyword & semantic meaning search'],
+  [FolderOpen, 'Drop scattered links, docs, snippets & notes fast'],
+  [Search, 'Find anything instantly by keyword or AI meaning'],
+  [Sparkles, 'Auto-summaries, Vision OCR & copyable Markdown'],
+  [RefreshCw, 'Optional spaced repetition, tasks & coding hub'],
 ];
 
 // Shared frame for Login & Register: hardcover notebook cover on left, taped ivory sheet on right.
@@ -16,10 +16,10 @@ export default function AuthLayout({ children, folio = 'Member Access' }) {
         <section className="auth-cover" aria-hidden="true">
           <div className="auth-cover-label">
             <span className="auth-cover-name">PrepAll</span>
-            <span className="auth-cover-sub">interview study notebook</span>
+            <span className="auth-cover-sub">personal knowledge &amp; study desk</span>
           </div>
           <p className="auth-cover-text">
-            One calm, tactile workspace for your technical interview prep — organized by subject, searchable by meaning, and kept fresh on an adaptive revision schedule.
+            One calm, tactile workspace for your scattered links, PDFs, code snippets, project blueprints, and study decks — organized, AI-indexed, and searchable by meaning.
           </p>
           <div className="auth-notes">
             {NOTES.map(([Icon, text], i) => (

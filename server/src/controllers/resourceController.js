@@ -5,6 +5,7 @@ import { validateUpload } from '../lib/fileValidation.js';
 import { extractDocumentText } from '../lib/extractText.js';
 import { fetchUrlText } from '../lib/webExtract.js';
 import { presentResources } from '../lib/presenter.js';
+import { attachPinnedState } from './libraryController.js';
 import { computeNextSchedule, RATINGS } from '../lib/scheduler.js';
 import { str, normalizeUrl } from '../lib/http.js';
 import { summarize, analyzeVision, createFlashcards, AiQuotaError } from '../services/aiService.js';
@@ -44,7 +45,8 @@ export async function getResources(req, res) {
     where: { categoryId: req.params.categoryId },
     orderBy: { createdAt: 'desc' },
   });
-  res.json(await presentResources(resources));
+  const presented = await presentResources(resources);
+  res.json(await attachPinnedState(req.user.id, presented));
 }
 
 export async function createResource(req, res) {

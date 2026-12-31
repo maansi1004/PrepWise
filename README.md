@@ -1,6 +1,6 @@
-# PrepAll — AI-Native Technical Interview Notebook
+# PrepAll — AI-Native Personal Knowledge, Resource & Study Desk
 
-An editorial **"Field Notebook & Study Desk"** workspace for technical interview preparation. Organize study material by **Subject → Category Folder → 3×5 Index Card**, ingest **PDFs, Word/PowerPoint/Excel files, Markdown/CSV notes, diagrams, and scanned pages** with **Gemini Multimodal Vision OCR**, search across everything by **keyword or semantic meaning (`pgvector`)**, practice with a **grounded RAG tutor & AI Mock Interviewer**, distill documents into **atomic Q&A flashcards**, and retain concepts on an adaptive **SM-2 spaced-repetition** schedule.
+An editorial **"Field Notebook & Knowledge Desk"** workspace for managing scattered links, documents, code snippets, project ideas, and study decks in one place. Drop anything into your **Global Quick Capture Inbox (`Ctrl+K`)**, organize by **Space/Subject → Folder → 3×5 Resource Card**, pin favorites (`★`), browse everything in **All Resources**, render **Markdown & copyable code snippets**, ingest **14 file formats + public web links** with **Gemini Multimodal Vision OCR**, search by **keyword or semantic meaning (`pgvector`)**, and study with **RAG Q&A, AI Mock Interviews, Spaced Repetition, and a 3-Day Coding Hub**.
 
 ---
 
@@ -54,15 +54,19 @@ flowchart LR
 | Area | Capabilities |
 |---|---|
 | **Study-Desk UI** | Tactile ring-bound notebook sheet, hardcover bookcloth sidebar, sticky-note dashboard metrics, die-cut category folders, ruled 3×5 index cards with rubber-stamp review badges, `/` global search shortcut, and responsive mobile layout. |
-| **Structured Knowledge Base** | **Subjects → Categories → Resources** (rich notes, external links, attached files, or any combination) with inline rename and cascade delete across DB + cloud storage. |
+| **Global Quick Capture & Scratchpad** | **`Ctrl+K` Quick Capture modal** from any page drops links, snippets, notes, or files straight into an auto-created **Quick Inbox → Unsorted** folder (auto-deriving titles & tags) with **1-click Move to Folder**, plus an autosaving **Desk Scratchpad** that promotes rough notes to Inbox cards or Tasks. |
+| **All Resources Library, Pins & Exports** | Cross-workspace **All Resources (`/library`)** explorer filterable by media type (*★ Pinned, Links, Files & Docs, Images, Notes & Snippets*) and `#topic` tags, **Pinned Favorites** strip on Dashboard, **Tab-Dump Batch Link Import** (up to 15 URLs at once), and **1-click `.md` / `.json` export**. |
+| **Markdown & Copyable Code Snippets** | Safe zero-XSS Markdown renderer inside cards supporting headings, checklists (`- [x]`), blockquotes, inline code, and fenced code blocks with a **1-click `Copy` button**. |
+| **Structured Knowledge Base** | **Subjects → Categories → Resources** (rich notes, external links, attached files, or any combination) with inline rename, folder moves, and cascade delete across DB + cloud storage. |
 | **Universal File & Web Link Ingestion** | Upload up to **50 MB** across **14 formats** (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.txt`, `.md`, `.csv`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.bmp`) **or paste any public `http/https` article or GitHub link**. Office & text files are parsed locally; public web articles are extracted via an **SSRF-hardened reader**; images and scanned PDFs fall back to **Gemini Multimodal Vision OCR**. |
 | **AI Summaries & Auto-Tagging** | Every uploaded file gets a concise 2–3 sentence **AI Summary** sticky callout and an auto-suggested **Topic Highlight** (if left blank), plus on-demand **Get summary / Re-summarize**. |
 | **Hybrid Search** | **Keyword** search across titles/topics and **By Meaning** semantic search powered by paragraph-aware chunking (`<= 800` chars) and `pgvector` cosine similarity, returning the exact matching passage. |
 | **"Ask Your Notebook" (RAG Chat)** | Conversational Q&A grounded strictly in your saved notes, documents, and OCR'd diagrams—filterable by Subject or Category—with inline bracket citations (`[1]`), clickable source cards, and 1-click follow-up prompts. |
 | **AI Mock Interviewer & Evaluator** | Generates realistic technical interview questions (*Mixed*, *Fundamentals*, or *Deep Dive & Trade-offs*) from any Subject or Folder, offers progressive hints, and grades your written answer (`1–10` score, *Strong / Solid / Needs Polish* verdict, strengths, missed edge cases, and a gold-standard model answer). |
 | **1-Click Atomic Flashcards** | Distills long notes, PDFs, slide decks, or diagrams into bite-sized `Q: ...` active-recall cards inside the same folder, automatically indexed and queued for revision. |
-| **SM-2 Spaced Repetition** | Adaptive recall scheduler (*Again / Hard / Good / Easy*) adjusting per-card `easeFactor` (floor `1.3`) and `intervalDays`, with a live session progress meter on the **Revise** page. |
-| **Daily Study Planner** | Date-grouped bullet-journal task checklist with completion progress bar, `Today` highlighter badge, quick-add bar, and instant toggle/delete. |
+| **SM-2 Spaced Repetition** | Adaptive recall scheduler (*Again / Hard / Good / Easy*) adjusting per-card `easeFactor` (floor `1.3`) and `intervalDays`, keeping *Hard / Again* cards flagged across Dashboard, Folders, Revise, and Tasks until mastered. |
+| **Coding Hub (Practice + Project Ideas)** | Two-part coding workspace: **(1) LeetCode & DSA Practice Tracker** with problem notes, pattern tags, difficulty badges, and an automatic **3-day review loop**, and **(2) Project Ideas Space** to store build blueprints, tech stacks, stages (*Idea → Shipped*), and attached reference links/notes. |
+| **Daily Study Planner & Desk Quote** | Date-grouped bullet-journal task checklist with a dedicated **Marked for Revision** section (1-click review completion), plus a **Daily Motivational Quote** on the sidebar Desk Note that rotates every calendar day. |
 
 ---
 

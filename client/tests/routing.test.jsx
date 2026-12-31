@@ -20,7 +20,7 @@ beforeEach(() => {
 describe('routing and route guards', () => {
   it('sends signed-out visitors to the login page from any protected URL', () => {
     auth.user = null;
-    for (const path of ['/dashboard', '/revision', '/prep', '/tasks', '/subjects/x', '/categories/y']) {
+    for (const path of ['/dashboard', '/library', '/revision', '/prep', '/coding', '/tasks', '/subjects/x', '/categories/y']) {
       window.history.pushState({}, '', path);
       const { unmount } = render(<App />);
       expect(screen.getByText('Welcome back'), path).toBeInTheDocument();
@@ -60,8 +60,10 @@ describe('routing and route guards', () => {
   it('the navbar links to revision, interview prep, and tasks', async () => {
     window.history.pushState({}, '', '/dashboard');
     render(<App />);
-    expect(await screen.findByRole('link', { name: /Revise/ })).toHaveAttribute('href', '/revision');
+    expect(await screen.findByRole('link', { name: /All Resources/ })).toHaveAttribute('href', '/library');
+    expect(screen.getByRole('link', { name: /Revise/ })).toHaveAttribute('href', '/revision');
     expect(screen.getByRole('link', { name: /Interview Prep/ })).toHaveAttribute('href', '/prep');
+    expect(screen.getByRole('link', { name: /Coding/ })).toHaveAttribute('href', '/coding');
     expect(screen.getByRole('link', { name: /Tasks/ })).toHaveAttribute('href', '/tasks');
   });
 });

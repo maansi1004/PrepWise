@@ -89,3 +89,36 @@ model Task {
 
   @@index([userId, date])
 }
+
+model CodingProblem {
+  id             String    @id @default(uuid())
+  userId         String
+  title          String
+  platformUrl    String?
+  difficulty     String    @default("medium")
+  pattern        String?
+  notes          String?
+  status         String    @default("scheduled")
+  reviewCount    Int       @default(0)
+  solvedAt       DateTime  @default(now())
+  lastReviewedAt DateTime?
+  nextReviewDate DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([userId, nextReviewDate])
+}
+
+model ProjectIdea {
+  id          String   @id @default(uuid())
+  userId      String
+  title       String
+  description String?
+  techStack   Json     @default("[]")
+  status      String   @default("idea")
+  resources   Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, updatedAt])
+}
