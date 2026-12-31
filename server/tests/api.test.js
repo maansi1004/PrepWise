@@ -696,16 +696,22 @@ describe('spaced repetition: rating and the revision queue', () => {
     expect(seen).toEqual([1, 3, 8, 20]);
 
     const lapse = await rate(alice, category.id, r.id, 'again');
-    expect(lapse.body.intervalDays).toBe(1);
+    expect(lapse.body.intervalDays).toBe(0);
     expect(lapse.body.easeFactor).toBe(2.3);
+    expect((await alice.get('/api/revision')).body.map((x) => x.id)).toContain(r.id);
   });
 
-  it('persists easy / hard adjustments to the ease factor', async () => {
+  it('persists easy / hard adjustments to the ease factor and keeps hard cards in revision queue', async () => {
     const { category } = await mkWorld();
     const a = await mkNote(alice, category.id, { title: 'a' });
     const b = await mkNote(alice, category.id, { title: 'b' });
     expect((await rate(alice, category.id, a.id, 'easy')).body.easeFactor).toBe(2.65);
-    expect((await rate(alice, category.id, b.id, 'hard')).body.easeFactor).toBe(2.35);
+    const hardRes = await rate(alice, category.id, b.id, 'hard');
+    expect(hardRes.body.easeFactor).toBe(2.35);
+    expect(hardRes.body.intervalDays).toBe(0);
+    const queueIds = (await alice.get('/api/revision')).body.map((x) => x.id);
+    expect(queueIds).not.toContain(a.id);
+    expect(queueIds).toContain(b.id);
   });
 
   it('rejects invalid or missing ratings and leaves the resource untouched', async () => {

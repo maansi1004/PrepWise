@@ -6,10 +6,11 @@ const run = (rating, easeFactor = 2.5, intervalDays = 6) =>
   computeNextSchedule({ rating, easeFactor, intervalDays, now: NOW });
 
 describe('computeNextSchedule', () => {
-  it('again resets the interval to 1 day and lowers ease by 0.2', () => {
+  it('again resets interval to 0 (due immediately for revision) and lowers ease by 0.2', () => {
     const r = run('again');
-    expect(r.intervalDays).toBe(1);
+    expect(r.intervalDays).toBe(0);
     expect(r.easeFactor).toBe(2.3);
+    expect(r.nextReviewDate.toISOString()).toBe(NOW.toISOString());
   });
 
   it('good multiplies the interval by the ease factor and keeps ease unchanged', () => {
@@ -18,10 +19,11 @@ describe('computeNextSchedule', () => {
     expect(r.easeFactor).toBe(2.5);
   });
 
-  it('hard grows the interval but lowers ease by 0.15', () => {
+  it('hard flags the card for immediate revision (interval 0) and lowers ease by 0.15', () => {
     const r = run('hard', 2.5, 6);
-    expect(r.intervalDays).toBe(15);
+    expect(r.intervalDays).toBe(0);
     expect(r.easeFactor).toBe(2.35);
+    expect(r.nextReviewDate.toISOString()).toBe(NOW.toISOString());
   });
 
   it('easy grows the interval and raises ease by 0.15', () => {
@@ -30,8 +32,9 @@ describe('computeNextSchedule', () => {
     expect(r.easeFactor).toBe(2.65);
   });
 
-  it('a never-reviewed resource (interval 0) gets 1 day for any passing rating', () => {
-    for (const rating of ['hard', 'good', 'easy']) expect(run(rating, 2.5, 0).intervalDays).toBe(1);
+  it('a never-reviewed resource (interval 0) gets 1 day for good/easy and stays due (0) for hard/again', () => {
+    for (const rating of ['good', 'easy']) expect(run(rating, 2.5, 0).intervalDays).toBe(1);
+    for (const rating of ['again', 'hard']) expect(run(rating, 2.5, 0).intervalDays).toBe(0);
   });
 
   it('never drops ease below the 1.3 floor', () => {
@@ -67,10 +70,10 @@ describe('computeNextSchedule', () => {
     expect(seen).toEqual([1, 3, 8, 20, 50]);
   });
 
-  it('struggling after success shrinks the schedule and slows later growth', () => {
+  it('struggling after success flags the card immediately (interval 0) and slows later growth', () => {
     const grown = computeNextSchedule({ rating: 'good', easeFactor: 2.5, intervalDays: 20, now: NOW });
     const lapsed = computeNextSchedule({ rating: 'again', ...grown, now: NOW });
-    expect(lapsed.intervalDays).toBe(1);
+    expect(lapsed.intervalDays).toBe(0);
     expect(lapsed.easeFactor).toBeLessThan(grown.easeFactor);
   });
 });

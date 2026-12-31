@@ -1,21 +1,40 @@
 import { useState, useEffect } from 'react';
-import { Plus, Trash2, ListTodo } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Plus, Trash2, ListTodo, Flame, RefreshCw, FolderOpen } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
-import { errorMessage, todayLocalISO, formatDay } from '../lib/format';
+import {
+  errorMessage, todayLocalISO, formatDay, isMarkedOrDue, isMarkedForReview, reviewLabel,
+} from '../lib/format';
+import { syncRevisionQueue, syncResourceRating } from '../lib/revisionStore';
+import { highlightFor } from '../lib/theme';
 
 export default function TasksPage() {
   const [tasks, setTasks] = useState([]);
+  const [revisionItems, setRevisionItems] = useState([]);
+  const [completingId, setCompletingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(todayLocalISO());
 
   useEffect(() => {
+    let alive = true;
     api.get('/tasks')
-      .then((res) => setTasks(res.data))
-      .catch((err) => setError(errorMessage(err, 'Could not load tasks')))
-      .finally(() => setLoading(false));
+      .then((res) => { if (alive) setTasks(res.data); })
+      .catch((err) => { if (alive) setError(errorMessage(err, 'Could not load tasks')); })
+      .finally(() => { if (alive) setLoading(false); });
+
+    Promise.resolve()
+      .then(() => api.get('/revision'))
+      .then((res) => {
+        if (!alive || !Array.isArray(res?.data)) return;
+        syncRevisionQueue(res.data);
+        setRevisionItems(res.data.filter((r) => r?.categoryId && isMarkedOrDue(r)));
+      })
+      .catch(() => {});
+
+    return () => { alive = false; };
   }, []);
 
   const handleCreate = async (e) => {
@@ -46,6 +65,28 @@ export default function TasksPage() {
       setTasks((t) => t.filter((x) => x.id !== id));
     } catch (err) {
       setError(errorMessage(err, 'Could not delete task'));
+    }
+  };
+
+  const handleCompleteRevision = async (r) => {
+    setCompletingId(r.id);
+    setError('');
+    try {
+      const res = await api.post(`/categories/${r.categoryId}/resources/${r.id}/rate`, { rating: 'good' });
+      const updated = res?.data?.nextReviewDate
+        ? res.data
+        : {
+            ...r,
+            dateRevised: new Date().toISOString(),
+            intervalDays: 1,
+            nextReviewDate: new Date(Date.now() + 86400000).toISOString(),
+          };
+      syncResourceRating(updated);
+      setRevisionItems((items) => items.filter((x) => x.id !== r.id));
+    } catch (err) {
+      setError(errorMessage(err, 'Could not mark card as revised'));
+    } finally {
+      setCompletingId(null);
     }
   };
 
@@ -98,6 +139,64 @@ export default function TasksPage() {
           <Plus size={16} /> Add Task
         </button>
       </form>
+
+      {!loading && revisionItems.length > 0 && (
+        <section className="revision-todo-section" aria-label="Marked for Revision">
+          <div className="revision-todo-header">
+            <div className="revision-todo-heading">
+              <Flame size={20} />
+              <span>Marked for Revision</span>
+              <span className="section-count">{revisionItems.length}</span>
+            </div>
+            <Link to="/revision" className="btn btn-ghost btn-sm icon-btn">
+              <RefreshCw size={13} /> Open Revise Deck
+            </Link>
+          </div>
+          <p className="revision-todo-caption">
+            Cards rated Hard / Again or due for review. Check off a card once you&apos;ve revised it.
+          </p>
+          <div className="task-list">
+            {revisionItems.map((r) => {
+              const label = reviewLabel(r);
+              const path = r.category?.subject?.name && r.category?.name
+                ? `${r.category.subject.name} → ${r.category.name}`
+                : null;
+              return (
+                <div key={r.id} className="task-row revision-todo-row">
+                  <input
+                    type="checkbox"
+                    aria-label={`Mark "${r.title}" revised`}
+                    checked={false}
+                    disabled={completingId === r.id}
+                    onChange={() => handleCompleteRevision(r)}
+                  />
+                  <div className="revision-todo-main">
+                    <div className="revision-todo-title-row">
+                      <span className="task-title">{r.title}</span>
+                      {r.topic && (
+                        <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
+                          {r.topic}
+                        </span>
+                      )}
+                      <span className={isMarkedForReview(r) ? 'review-stamp marked' : 'review-stamp due'}>
+                        {label}
+                      </span>
+                    </div>
+                    {path && <span className="meta">{path}</span>}
+                  </div>
+                  <Link
+                    to={`/categories/${r.categoryId}`}
+                    className="btn btn-ghost btn-sm icon-btn revision-open-link"
+                    aria-label={`Open "${r.title}" in folder`}
+                  >
+                    <FolderOpen size={14} /> Open
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {loading ? (
         <p className="loading-text">Loading...</p>

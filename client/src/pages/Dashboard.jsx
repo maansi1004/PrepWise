@@ -6,7 +6,8 @@ import {
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import { useAuth } from '../context/AuthContext';
-import { errorMessage, todayLocalISO } from '../lib/format';
+import { errorMessage, todayLocalISO, isMarkedOrDue } from '../lib/format';
+import { syncRevisionQueue } from '../lib/revisionStore';
 import { greeting, highlightFor, noteColor, subjectIcon, tilt } from '../lib/theme';
 
 const SUBJECT_PRESETS = ['DSA', 'System Design', 'DBMS', 'Operating Systems', 'Behavioral'];
@@ -39,7 +40,7 @@ export default function Dashboard() {
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
-  const [stats, setStats] = useState({ due: null, today: null });
+  const [stats, setStats] = useState({ due: null, unreviewed: 0, today: null });
 
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState('keyword'); // 'keyword' | 'meaning'
@@ -59,10 +60,15 @@ export default function Dashboard() {
     let alive = true;
     Promise.all([fetchList('/revision'), fetchList('/tasks')]).then(([due, tasks]) => {
       if (!alive) return;
+      if (due) syncRevisionQueue(due);
+      const validDue = due ? due.filter((r) => r && r.categoryId) : null;
+      const marked = validDue ? validDue.filter((r) => isMarkedOrDue(r)).length : null;
+      const unreviewed = validDue && marked !== null ? Math.max(0, validDue.length - marked) : 0;
       const today = todayLocalISO();
       const todays = tasks?.filter((t) => typeof t.date === 'string' && t.date.slice(0, 10) === today);
       setStats({
-        due: due ? due.length : null,
+        due: marked,
+        unreviewed,
         today: todays ? { done: todays.filter((t) => t.completed).length, total: todays.length } : null,
       });
     });
@@ -180,8 +186,10 @@ export default function Dashboard() {
             <span className="stat-icon-wrap" aria-hidden="true"><Flame size={18} /></span>
           </div>
           <div>
-            <span className="stat-label">Cards due for review</span>
-            <span className="stat-cta">Review deck &rarr;</span>
+            <span className="stat-label">Cards marked for review</span>
+            <span className="stat-cta">
+              {stats.unreviewed > 0 ? `+${stats.unreviewed} new in deck · Review →` : 'Review deck →'}
+            </span>
           </div>
         </Link>
 
@@ -194,7 +202,9 @@ export default function Dashboard() {
           </div>
           <div>
             <span className="stat-label">To-dos done today</span>
-            <span className="stat-cta">Open planner &rarr;</span>
+            <span className="stat-cta">
+              {stats.due > 0 ? `+${stats.due} marked for revision · Open →` : 'Open planner →'}
+            </span>
           </div>
         </Link>
       </div>

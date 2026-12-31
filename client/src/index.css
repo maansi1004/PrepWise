@@ -2711,3 +2711,166 @@ a:focus-visible,
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+   Marked-for-Review Counters, Stamps & Tasks Revision Section
+   ========================================================================== */
+
+.side-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--red-ink);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+.side-link.active .side-badge {
+  background: var(--red-ink);
+  color: #fff;
+  border-color: transparent;
+}
+
+.review-stamp.marked {
+  color: var(--orange-ink);
+  background: var(--orange-ink-soft);
+  border-color: var(--orange-ink);
+}
+
+.marked-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  background: var(--paper-warm);
+  border: 1.5px solid var(--paper-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, translate 0.12s ease;
+}
+
+span.marked-filter-chip {
+  cursor: default;
+}
+
+.marked-filter-chip.has-marked {
+  color: var(--orange-ink);
+  background: var(--orange-ink-soft);
+  border-color: rgba(179, 92, 14, 0.55);
+}
+
+button.marked-filter-chip:hover {
+  border-color: var(--orange-ink);
+  color: var(--orange-ink);
+  translate: 0 -1px;
+}
+
+.marked-filter-chip.active {
+  color: #fff;
+  background: var(--orange-ink);
+  border-color: #8f4708;
+}
+
+.revision-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.revision-todo-section {
+  margin: 0 0 28px;
+  padding: 18px 20px 12px;
+  background: linear-gradient(180deg, #fffaf0 0%, #fff4dc 100%);
+  border: 1.5px solid rgba(179, 92, 14, 0.35);
+  border-left: 4px solid var(--orange-ink);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  animation: dropIn 0.35s ease both;
+}
+
+.revision-todo-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed rgba(179, 92, 14, 0.28);
+}
+
+.revision-todo-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-hand);
+  font-size: 29px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.revision-todo-heading svg {
+  color: var(--orange-ink);
+}
+
+.revision-todo-caption {
+  margin: 8px 0 6px;
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  color: var(--ink-muted);
+}
+
+.revision-todo-row {
+  align-items: flex-start;
+  padding: 10px 8px;
+}
+
+.revision-todo-row input[type='checkbox'] {
+  margin-top: 2px;
+}
+
+.revision-todo-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.revision-todo-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.revision-todo-title-row .task-title {
+  flex: initial;
+  font-weight: 600;
+}
+
+.revision-todo-row .revision-open-link {
+  color: var(--blue-ink);
+  border-color: rgba(36, 71, 158, 0.25);
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.revision-todo-row .revision-open-link:hover:not(:disabled) {
+  color: var(--blue-ink);
+  background: var(--blue-ink-soft);
+  border-color: var(--blue-ink);
+}

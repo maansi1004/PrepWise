@@ -18,10 +18,12 @@ const { default: InterviewPrepPage } = await import('../src/pages/InterviewPrepP
 const { default: TasksPage } = await import('../src/pages/TasksPage.jsx');
 const { default: Login } = await import('../src/pages/Login.jsx');
 const { default: Register } = await import('../src/pages/Register.jsx');
+const { resetRevisionStore } = await import('../src/lib/revisionStore.js');
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   resetAuth();
+  resetRevisionStore();
   vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
@@ -472,6 +474,34 @@ describe('CategoryPage', () => {
     expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/r9/summarize');
     expect(await screen.findByText('Webpage summary of Dijkstra.')).toBeInTheDocument();
   });
+
+  it('marking a card Hard updates its stamp, folder marked count, and sidebar badge immediately', async () => {
+    const user = userEvent.setup();
+    const nowIso = new Date().toISOString();
+    api.get.mockResolvedValue({ data: [note, pdf] });
+    api.post.mockResolvedValueOnce({
+      data: { ...note, dateRevised: nowIso, nextReviewDate: nowIso, intervalDays: 0, easeFactor: 2.35 },
+    });
+
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('Two pointers');
+    expect(screen.getByRole('button', { name: /0 marked for review/ })).toBeInTheDocument();
+
+    const firstCard = screen.getByText('Two pointers').closest('.resource-card');
+    await user.click(within(firstCard).getByRole('button', { name: /Rate recall/ }));
+    await user.click(within(firstCard).getByRole('button', { name: 'Hard' }));
+
+    expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/r1/rate', { rating: 'hard' });
+    expect(await screen.findByText('marked for review')).toBeInTheDocument();
+    const filterBtn = screen.getByRole('button', { name: /1 marked for review/ });
+    expect(filterBtn).toBeInTheDocument();
+    expect(within(screen.getByRole('link', { name: /Revise/ })).getByText('1')).toBeInTheDocument();
+
+    // Clicking the filter chip filters the folder to only marked cards
+    await user.click(filterBtn);
+    expect(screen.getByText('Two pointers')).toBeInTheDocument();
+    expect(screen.queryByText('OS notes')).not.toBeInTheDocument();
+  });
 });
 
 // ---------------------------------------------------------------- RevisionPage
@@ -535,6 +565,25 @@ describe('RevisionPage', () => {
     api.get.mockResolvedValue({ data: [] });
     renderAt(<RevisionPage />);
     expect(await screen.findByText('All caught up')).toBeInTheDocument();
+  });
+
+  it('increments the marked-for-review count immediately when a card is rated Hard', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [item('r1', 'BFS'), item('r2', 'DFS')] });
+    const nowIso = new Date().toISOString();
+    api.post.mockResolvedValue({
+      data: { ...item('r1', 'BFS'), dateRevised: nowIso, nextReviewDate: nowIso, intervalDays: 0 },
+    });
+
+    renderAt(<RevisionPage />);
+    await screen.findByText('BFS');
+    expect(screen.getByText('0 marked for review')).toBeInTheDocument();
+
+    const first = screen.getByText('BFS').closest('.resource-card');
+    await user.click(within(first).getByRole('button', { name: 'Hard' }));
+
+    expect(await screen.findByText('1 marked for review')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /View in To-Do list/ })).toHaveAttribute('href', '/tasks');
   });
 });
 
@@ -601,6 +650,59 @@ describe('TasksPage', () => {
     await user.type(screen.getByLabelText('Task title'), 'x');
     await user.click(screen.getByRole('button', { name: /Add Task/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('A valid date is required');
+  });
+
+  it('renders a separate Marked for Revision section and checks off revised cards', async () => {
+    const user = userEvent.setup();
+    const pastIso = new Date(Date.now() - 60000).toISOString();
+    const futureIso = new Date(Date.now() + 86400000).toISOString();
+    api.get.mockImplementation(async (url) => {
+      if (url === '/tasks') return { data: tasks };
+      if (url === '/revision') {
+        return {
+          data: [
+            {
+              id: 'r-hard',
+              title: 'Bellman-Ford negative cycles',
+              topic: 'Graphs',
+              categoryId: 'cat-7',
+              dateRevised: pastIso,
+              nextReviewDate: pastIso,
+              intervalDays: 0,
+              category: { name: 'Shortest Paths', subject: { name: 'DSA' } },
+            },
+            {
+              id: 'r-new',
+              title: 'Untouched brand new note',
+              topic: null,
+              categoryId: 'cat-7',
+              dateRevised: null,
+              nextReviewDate: null,
+              intervalDays: 0,
+              category: { name: 'Shortest Paths', subject: { name: 'DSA' } },
+            },
+          ],
+        };
+      }
+      return { data: [] };
+    });
+    api.post.mockResolvedValue({
+      data: { id: 'r-hard', categoryId: 'cat-7', dateRevised: pastIso, nextReviewDate: futureIso, intervalDays: 1 },
+    });
+
+    renderAt(<TasksPage />);
+    const revSection = await screen.findByRole('region', { name: 'Marked for Revision' });
+    expect(within(revSection).getByText('Bellman-Ford negative cycles')).toBeInTheDocument();
+    expect(within(revSection).getByText('DSA → Shortest Paths')).toBeInTheDocument();
+    expect(within(revSection).getByText('marked for review')).toBeInTheDocument();
+    // Untouched brand-new cards are NOT dumped into the Marked for Revision section
+    expect(screen.queryByText('Untouched brand new note')).not.toBeInTheDocument();
+
+    await user.click(within(revSection).getByLabelText('Mark "Bellman-Ford negative cycles" revised'));
+    expect(api.post).toHaveBeenCalledWith('/categories/cat-7/resources/r-hard/rate', { rating: 'good' });
+    await waitFor(() =>
+      expect(screen.queryByText('Bellman-Ford negative cycles')).not.toBeInTheDocument(),
+    );
   });
 });
 

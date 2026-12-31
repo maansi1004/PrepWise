@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, FolderOpen, PartyPopper } from 'lucide-react';
+import { CheckCircle2, FolderOpen, PartyPopper, Flame, ListTodo } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import ResourceBody from '../components/ResourceBody';
-import { errorMessage } from '../lib/format';
+import { errorMessage, isMarkedForReview, isMarkedOrDue, reviewLabel } from '../lib/format';
+import { syncRevisionQueue, syncResourceRating } from '../lib/revisionStore';
 import { highlightFor } from '../lib/theme';
 
 const RATINGS = [
@@ -16,6 +17,7 @@ const RATINGS = [
 
 export default function RevisionPage() {
   const [queue, setQueue] = useState([]);
+  const [markedCount, setMarkedCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
@@ -25,8 +27,16 @@ export default function RevisionPage() {
   useEffect(() => {
     api.get('/revision')
       .then((res) => {
-        setQueue(res.data);
-        initial.current = res.data.length;
+        const items = Array.isArray(res.data) ? res.data : [];
+        // Show cards explicitly marked Hard / Again or overdue first, then brand-new cards.
+        const prioritized = [
+          ...items.filter((r) => isMarkedOrDue(r)),
+          ...items.filter((r) => !isMarkedOrDue(r)),
+        ];
+        setQueue(prioritized);
+        setMarkedCount(items.filter((r) => isMarkedOrDue(r)).length);
+        syncRevisionQueue(items);
+        initial.current = items.length;
       })
       .catch((err) => setError(errorMessage(err, 'Could not load your revision queue')))
       .finally(() => setLoading(false));
@@ -36,8 +46,23 @@ export default function RevisionPage() {
     setBusyId(resource.id);
     setError('');
     try {
-      await api.post(`/categories/${resource.categoryId}/resources/${resource.id}/rate`, { rating });
-      setQueue((q) => q.filter((r) => r.id !== resource.id)); // scheduled for its next review interval
+      const res = await api.post(`/categories/${resource.categoryId}/resources/${resource.id}/rate`, { rating });
+      const isFlagged = rating === 'hard' || rating === 'again';
+      const updated = res?.data?.nextReviewDate
+        ? res.data
+        : {
+            ...resource,
+            dateRevised: new Date().toISOString(),
+            intervalDays: isFlagged ? 0 : 1,
+            nextReviewDate: isFlagged
+              ? new Date().toISOString()
+              : new Date(Date.now() + 86400000).toISOString(),
+          };
+      const wasMarked = isMarkedOrDue(resource);
+      const nowMarked = isMarkedOrDue(updated);
+      setMarkedCount((c) => Math.max(0, c + (nowMarked ? 1 : 0) - (wasMarked ? 1 : 0)));
+      syncResourceRating(updated);
+      setQueue((q) => q.filter((r) => r.id !== resource.id));
       setReviewed((n) => n + 1);
     } catch (err) {
       setError(errorMessage(err, 'Could not save your rating'));
@@ -56,8 +81,21 @@ export default function RevisionPage() {
         <p className="page-subtitle">
           {loading
             ? 'Loading...'
-            : `${queue.length} resource${queue.length !== 1 ? 's' : ''} due. Rate how well you recalled each card — the SM-2 scheduler adapts when you see it next.`}
+            : `${queue.length} resource${queue.length !== 1 ? 's' : ''} due. Rate how well you recalled each card — Hard or Again keeps it marked for revision and in your Tasks list.`}
         </p>
+        {!loading && (
+          <div className="revision-status-bar">
+            <span className={`marked-filter-chip${markedCount > 0 ? ' has-marked' : ''}`}>
+              <Flame size={13} />
+              <span>{markedCount} marked for review</span>
+            </span>
+            {markedCount > 0 && (
+              <Link to="/tasks" className="btn btn-ghost btn-sm icon-btn">
+                <ListTodo size={13} /> View in To-Do list
+              </Link>
+            )}
+          </div>
+        )}
       </header>
 
       {!loading && total > 0 && (
@@ -81,54 +119,69 @@ export default function RevisionPage() {
           <span className="empty-state-title">All caught up</span>
           <span>
             {reviewed
-              ? 'Great work — every due card in this session has been scheduled forward.'
+              ? markedCount > 0
+                ? `Session pass complete — ${markedCount} card${markedCount === 1 ? ' remains' : 's remain'} marked for revision in your To-Do list.`
+                : 'Great work — every due card in this session has been scheduled forward.'
               : 'Nothing due for revision right now. Your recall queue is spotless.'}
           </span>
+          {markedCount > 0 && (
+            <Link to="/tasks" className="btn btn-ghost btn-sm icon-btn" style={{ marginTop: 10 }}>
+              <ListTodo size={14} /> Open Marked for Revision in Tasks
+            </Link>
+          )}
         </div>
       ) : (
         <div className="resource-list">
-          {queue.map((r, i) => (
-            <div
-              key={r.id}
-              className={r.fileName ? 'resource-card flashcard has-file' : 'resource-card flashcard'}
-              style={{ '--i': i }}
-            >
-              <div className="flash-card-top">
-                <span className="meta flash-path">
-                  {r.category.subject.name} &rarr; {r.category.name}
-                </span>
-                <span className="flash-num">Card #{i + 1}</span>
-              </div>
-
-              <div className="resource-card-header">
-                <span className="resource-title">{r.title}</span>
-                {r.topic && (
-                  <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
-                    {r.topic}
+          {queue.map((r, i) => {
+            const flagged = isMarkedOrDue(r);
+            return (
+              <div
+                key={r.id}
+                className={r.fileName ? 'resource-card flashcard has-file' : 'resource-card flashcard'}
+                style={{ '--i': i }}
+              >
+                <div className="flash-card-top">
+                  <span className="meta flash-path">
+                    {r.category.subject.name} &rarr; {r.category.name}
                   </span>
-                )}
-              </div>
+                  <span className="flash-num">Card #{i + 1}</span>
+                </div>
 
-              <ResourceBody r={r} />
+                <div className="resource-card-header">
+                  <span className="resource-title">{r.title}</span>
+                  {r.topic && (
+                    <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
+                      {r.topic}
+                    </span>
+                  )}
+                  {flagged && (
+                    <span className={isMarkedForReview(r) ? 'review-stamp marked' : 'review-stamp due'}>
+                      {reviewLabel(r)}
+                    </span>
+                  )}
+                </div>
 
-              <p className="prompt-label">How well did you know this?</p>
-              <div className="action-row" style={{ marginTop: 0, borderTop: 0, paddingTop: 0 }}>
-                {RATINGS.map(({ key, label, cls }) => (
-                  <button
-                    key={key}
-                    className={`btn btn-sm ${cls}`}
-                    disabled={busyId === r.id}
-                    onClick={() => handleRate(r, key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-                <Link to={`/categories/${r.categoryId}`} className="btn btn-ghost btn-sm icon-btn">
-                  <FolderOpen size={13} /> Open category
-                </Link>
+                <ResourceBody r={r} />
+
+                <p className="prompt-label">How well did you know this?</p>
+                <div className="action-row" style={{ marginTop: 0, borderTop: 0, paddingTop: 0 }}>
+                  {RATINGS.map(({ key, label, cls }) => (
+                    <button
+                      key={key}
+                      className={`btn btn-sm ${cls}`}
+                      disabled={busyId === r.id}
+                      onClick={() => handleRate(r, key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <Link to={`/categories/${r.categoryId}`} className="btn btn-ghost btn-sm icon-btn">
+                    <FolderOpen size={13} /> Open category
+                  </Link>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </Shell>

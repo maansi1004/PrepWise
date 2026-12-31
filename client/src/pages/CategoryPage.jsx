@@ -2,13 +2,14 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   Plus, Pencil, CheckCircle2, Trash2, Sparkles, Inbox, Search, StickyNote, Link2, FileText,
-  Image, Paperclip, Presentation, FileSpreadsheet, Layers, Brain,
+  Image, Paperclip, Presentation, FileSpreadsheet, Layers, Brain, Flame,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import ResourceBody from '../components/ResourceBody';
-import { errorMessage, reviewLabel } from '../lib/format';
+import { errorMessage, reviewLabel, isMarkedOrDue } from '../lib/format';
+import { syncCategoryResources, syncResourceRating, removeMarkedResource } from '../lib/revisionStore';
 import { highlightFor } from '../lib/theme';
 
 const EMPTY = { title: '', topic: '', content: '', url: '' };
@@ -38,6 +39,7 @@ function typeOf(r) {
 }
 
 function stampClass(label) {
+  if (label === 'marked for review') return 'review-stamp marked';
   if (label === 'due now') return 'review-stamp due';
   if (label === 'not reviewed yet') return 'review-stamp';
   return 'review-stamp fresh';
@@ -50,6 +52,7 @@ export default function CategoryPage() {
   const [resources, setResources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [onlyMarked, setOnlyMarked] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY);
@@ -64,7 +67,10 @@ export default function CategoryPage() {
 
   const load = () =>
     api.get(base)
-      .then((res) => setResources(res.data))
+      .then((res) => {
+        setResources(res.data);
+        syncCategoryResources(res.data);
+      })
       .catch((err) => setPageError(errorMessage(err, 'Could not load resources')))
       .finally(() => setLoading(false));
 
@@ -119,6 +125,7 @@ export default function CategoryPage() {
     try {
       await api.delete(`${base}/${id}`);
       setResources((rs) => rs.filter((r) => r.id !== id));
+      removeMarkedResource(id);
     } catch (err) {
       setPageError(errorMessage(err, 'Could not delete resource'));
     }
@@ -128,9 +135,28 @@ export default function CategoryPage() {
   const handleRate = async (id, rating) => {
     try {
       const res = await api.post(`${base}/${id}/rate`, { rating });
-      setResources((rs) => rs.map((r) => (r.id === id ? res.data : r)));
+      const existing = resources.find((r) => r.id === id);
+      const isFlagged = rating === 'hard' || rating === 'again';
+      const fallback = existing
+        ? {
+            ...existing,
+            dateRevised: new Date().toISOString(),
+            intervalDays: isFlagged ? 0 : 1,
+            nextReviewDate: isFlagged
+              ? new Date().toISOString()
+              : new Date(Date.now() + 86400000).toISOString(),
+          }
+        : res.data;
+      const updated = res.data?.nextReviewDate ? res.data : fallback;
+      setResources((rs) => rs.map((r) => (r.id === id ? updated : r)));
+      syncResourceRating(updated);
       setRatingOpenId(null);
       setPageError('');
+      setNotice(
+        isFlagged
+          ? `Marked "${updated.title}" for review — added to Revise & Tasks.`
+          : '',
+      );
     } catch (err) {
       setPageError(errorMessage(err, 'Could not save your rating'));
     }
@@ -166,11 +192,19 @@ export default function CategoryPage() {
     }
   };
 
+  const markedInFolder = useMemo(
+    () => resources.filter((r) => isMarkedOrDue(r)).length,
+    [resources],
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return resources;
-    return resources.filter((r) => r.title.toLowerCase().includes(q) || r.topic?.toLowerCase().includes(q));
-  }, [resources, search]);
+    return resources.filter((r) => {
+      if (onlyMarked && !isMarkedOrDue(r)) return false;
+      if (!q) return true;
+      return r.title.toLowerCase().includes(q) || r.topic?.toLowerCase().includes(q);
+    });
+  }, [resources, search, onlyMarked]);
 
   return (
     <Shell backTo="/dashboard" backLabel="Subjects" folio="Folder · Index Cards">
@@ -200,6 +234,15 @@ export default function CategoryPage() {
             <span className="section-count">
               {filtered.length} {filtered.length === 1 ? 'card' : 'cards'}
             </span>
+            <button
+              type="button"
+              className={`marked-filter-chip${onlyMarked ? ' active' : ''}${markedInFolder > 0 ? ' has-marked' : ''}`}
+              aria-pressed={onlyMarked}
+              onClick={() => setOnlyMarked((v) => !v)}
+            >
+              <Flame size={13} />
+              <span>{markedInFolder} marked for review</span>
+            </button>
             <Link to={`/prep?mode=quiz&categoryId=${categoryId}`} className="btn btn-ghost btn-sm icon-btn">
               <Brain size={14} /> Quiz folder
             </Link>

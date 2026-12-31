@@ -3,6 +3,7 @@ import {
   LogOut, RefreshCw, ListTodo, NotebookPen, LayoutDashboard, Lightbulb, ArrowLeft, Brain,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useMarkedReviewCount } from '../lib/revisionStore';
 
 const TIPS = [
   'Rate your recall honestly — choosing "Hard" today prevents a blank stare in the interview.',
@@ -13,6 +14,7 @@ const TIPS = [
 
 export default function Shell({ children, backTo, backLabel, folio = 'Study Desk · Vol. I' }) {
   const { user, logout } = useAuth();
+  const markedCount = useMarkedReviewCount();
   const initial = user?.email?.[0]?.toUpperCase() || '?';
   const tip = TIPS[new Date().getDate() % TIPS.length];
 
@@ -36,6 +38,7 @@ export default function Shell({ children, backTo, backLabel, folio = 'Study Desk
           <NavLink to="/revision" className="side-link">
             <RefreshCw size={17} />
             <span>Revise</span>
+            {markedCount > 0 && <span className="side-badge">{markedCount}</span>}
           </NavLink>
           <NavLink to="/prep" className="side-link">
             <Brain size={17} />

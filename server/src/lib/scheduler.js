@@ -11,19 +11,23 @@ export function computeNextSchedule({ rating, easeFactor, intervalDays, now = ne
 
   let newEase = easeFactor;
   let newInterval;
+  const nextReviewDate = new Date(now);
 
   if (rating === 'again') {
-    newInterval = 1;
+    // Failed recall: flag immediately for active revision and lower ease.
+    newInterval = 0;
     newEase = Math.max(MIN_EASE, easeFactor - 0.2);
+  } else if (rating === 'hard') {
+    // Struggled recall: keep marked for active revision (due now) and lower ease
+    // until the learner confidently rates it "good" or "easy".
+    newInterval = 0;
+    newEase = Math.max(MIN_EASE, easeFactor - 0.15);
   } else {
     newInterval = intervalDays === 0 ? 1 : Math.max(1, Math.round(intervalDays * easeFactor));
-    if (rating === 'hard') newEase = Math.max(MIN_EASE, easeFactor - 0.15);
     if (rating === 'easy') newEase = easeFactor + 0.15;
     // 'good' leaves the ease factor unchanged
+    nextReviewDate.setDate(nextReviewDate.getDate() + newInterval);
   }
-
-  const nextReviewDate = new Date(now);
-  nextReviewDate.setDate(nextReviewDate.getDate() + newInterval);
 
   return {
     easeFactor: Math.round(newEase * 100) / 100,
