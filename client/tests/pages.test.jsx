@@ -1281,4 +1281,81 @@ describe('Universal Resource Manager features', () => {
     expect(jsonOut.count).toBe(2);
     expect(jsonOut.resources[0].pinned).toBe(true);
   });
+
+  it('supports To Read, Reference, Pinned Reference, and Archived modes and kicks non-study cards out of Revise', async () => {
+    const user = userEvent.setup();
+
+    // 1. On RevisionPage, "Keep as Reference" removes a bookmark/guide out of the flashcard deck in 1 click
+    api.get.mockResolvedValueOnce({
+      data: [
+        {
+          id: 'rev-guide',
+          title: 'AWS IAM Policy Cheat Sheet',
+          topic: 'Cloud',
+          categoryId: 'c1',
+          category: { name: 'AWS', subject: { name: 'DevOps' } },
+        },
+      ],
+    });
+    api.post.mockResolvedValueOnce({ data: { id: 'rev-guide', status: 'reference' } });
+
+    const { unmount } = renderAt(<RevisionPage />, { path: '/revision', route: '/revision' });
+    await screen.findByText('AWS IAM Policy Cheat Sheet');
+    await user.click(screen.getByRole('button', { name: /Keep as Reference/ }));
+    expect(api.post).toHaveBeenCalledWith('/resources/rev-guide/status', { status: 'reference' });
+    await waitFor(() => expect(screen.queryByText('AWS IAM Policy Cheat Sheet')).not.toBeInTheDocument());
+    unmount();
+
+    // 2. In LibraryPage, filters by To Read, ★ Pinned Reference, and Archived, and switches card modes inline
+    api.get.mockResolvedValue({
+      data: [
+        {
+          id: 'ref-1',
+          title: 'Nginx Reverse Proxy Snippet',
+          topic: 'Infra',
+          pinned: true,
+          status: 'reference',
+          categoryId: 'c1',
+          category: { name: 'Configs', subject: { name: 'Ops' } },
+        },
+        {
+          id: 'read-1',
+          title: 'DynamoDB Paper',
+          topic: 'Papers',
+          pinned: false,
+          status: 'to_read',
+          url: 'https://example.com/dynamodb',
+          categoryId: 'c2',
+          category: { name: 'Reading', subject: { name: 'Research' } },
+        },
+        {
+          id: 'arch-1',
+          title: 'Old Setup Log',
+          topic: null,
+          pinned: false,
+          status: 'archived',
+          categoryId: 'c2',
+          category: { name: 'Reading', subject: { name: 'Research' } },
+        },
+      ],
+    });
+
+    renderAt(<LibraryPage />, { path: '/library', route: '/library' });
+    expect(await screen.findByText('Nginx Reverse Proxy Snippet')).toBeInTheDocument();
+    expect(screen.getByText('pinned reference')).toBeInTheDocument();
+    expect(screen.getByText('to read')).toBeInTheDocument();
+
+    // Filter to ★ Pinned Reference
+    await user.click(screen.getByRole('button', { name: /★ Pinned Reference \(1\)/ }));
+    expect(screen.getByText('Nginx Reverse Proxy Snippet')).toBeInTheDocument();
+    expect(screen.queryByText('DynamoDB Paper')).not.toBeInTheDocument();
+
+    // Filter to To Read and archive DynamoDB Paper after reading
+    await user.click(screen.getByRole('button', { name: /^To Read \(1\)/ }));
+    expect(screen.getByText('DynamoDB Paper')).toBeInTheDocument();
+    api.post.mockResolvedValueOnce({ data: { id: 'read-1', status: 'archived' } });
+    await user.selectOptions(screen.getByLabelText('Mode for DynamoDB Paper'), 'archived');
+    expect(api.post).toHaveBeenCalledWith('/resources/read-1/status', { status: 'archived' });
+    await waitFor(() => expect(screen.queryByText('DynamoDB Paper')).not.toBeInTheDocument());
+  });
 });

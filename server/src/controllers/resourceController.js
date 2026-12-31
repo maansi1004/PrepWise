@@ -5,7 +5,12 @@ import { validateUpload } from '../lib/fileValidation.js';
 import { extractDocumentText } from '../lib/extractText.js';
 import { fetchUrlText } from '../lib/webExtract.js';
 import { presentResources } from '../lib/presenter.js';
-import { attachPinnedState } from './libraryController.js';
+import {
+  attachPinnedState,
+  normalizeResourceStatus,
+  setStoredResourceStatus,
+  getNonStudyResourceIds,
+} from './libraryController.js';
 import { computeNextSchedule, RATINGS } from '../lib/scheduler.js';
 import { str, normalizeUrl } from '../lib/http.js';
 import { summarize, analyzeVision, createFlashcards, AiQuotaError } from '../services/aiService.js';
@@ -57,6 +62,9 @@ export async function createResource(req, res) {
 
   const url = normalizeUrl(body.url);
   if (url.error) return res.fail(400, url.error);
+
+  const statusCheck = normalizeResourceStatus(body.status, 'study');
+  if (!statusCheck.ok) return res.fail(400, statusCheck.error);
 
   if (!(await ownedCategory(req))) return res.fail(404, 'Category not found');
 
@@ -133,7 +141,12 @@ export async function createResource(req, res) {
     return res.fail(500, 'Failed to create resource');
   }
 
-  res.status(201).json(await presentResources(resource));
+  if (statusCheck.status !== 'study') {
+    await setStoredResourceStatus(req.user.id, resource.id, statusCheck.status).catch(() => {});
+  }
+
+  const presented = await presentResources(resource);
+  res.status(201).json({ ...presented, pinned: false, status: statusCheck.status });
 
   // Semantic indexing runs after the response so uploads & link saves stay fast.
   const indexText = buildIndexText(resource, extractedText);
@@ -393,23 +406,34 @@ export async function rateResource(req, res) {
     now,
   });
 
+  // Rating recall explicitly opts this card into active study ('study' mode) if it was Reference / To Read.
+  await setStoredResourceStatus(req.user.id, resource.id, 'study').catch(() => {});
+
   const updated = await prisma.resource.update({
     where: { id: resource.id },
     data: { ...next, dateRevised: now },
   });
-  res.json(await presentResources(updated));
+  const presented = await presentResources(updated);
+  res.json(await attachPinnedState(req.user.id, presented));
 }
 
 export async function getRevisionQueue(req, res) {
-  const resources = await prisma.resource.findMany({
-    where: {
-      category: { subject: { userId: req.user.id } },
-      OR: [{ nextReviewDate: null }, { nextReviewDate: { lte: new Date() } }],
-    },
-    include: { category: { include: { subject: true } } },
-    orderBy: [{ nextReviewDate: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
-  });
-  res.json(await presentResources(resources));
+  const [resources, nonStudyIds] = await Promise.all([
+    prisma.resource.findMany({
+      where: {
+        category: { subject: { userId: req.user.id } },
+        OR: [{ nextReviewDate: null }, { nextReviewDate: { lte: new Date() } }],
+      },
+      include: { category: { include: { subject: true } } },
+      orderBy: [{ nextReviewDate: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
+    }),
+    getNonStudyResourceIds(req.user.id),
+  ]);
+  const studyOnly = nonStudyIds.size
+    ? resources.filter((r) => !nonStudyIds.has(r.id))
+    : resources;
+  const presented = await presentResources(studyOnly);
+  res.json(await attachPinnedState(req.user.id, presented));
 }
 
 // ---------------------------------------------------------------- search

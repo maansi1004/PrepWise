@@ -61,20 +61,25 @@ export function formatDay(isoDay) {
 
 // Explicitly rated Hard or Again: due immediately with intervalDays === 0.
 export function isMarkedForReview(r, now = new Date()) {
+  if (r?.status && r.status !== 'study') return false;
   if (!r?.dateRevised || !r?.nextReviewDate) return false;
   return r.intervalDays === 0 && new Date(r.nextReviewDate) <= now;
 }
 
 // Needs active revision: either marked Hard/Again or a previously reviewed card whose due date arrived.
-// Excludes brand-new untouched cards (dateRevised === null) so counts reflect cards needing revision.
+// Excludes non-study cards (To Read, Reference, Archived) and brand-new untouched cards.
 export function isMarkedOrDue(r, now = new Date()) {
+  if (r?.status && r.status !== 'study') return false;
   if (!r?.dateRevised || !r?.nextReviewDate) return false;
   return new Date(r.nextReviewDate) <= now;
 }
 
-// "marked for review" / "due now" / "next review in 3 days" / "not reviewed yet" for a resource row
+// Status or spaced-repetition badge label for a resource card.
 export function reviewLabel(r, now = new Date()) {
-  if (!r.nextReviewDate) return 'not reviewed yet';
+  if (r?.status === 'to_read') return 'to read';
+  if (r?.status === 'reference') return r.pinned ? 'pinned reference' : 'reference';
+  if (r?.status === 'archived') return 'archived';
+  if (!r?.nextReviewDate) return 'not reviewed yet';
   if (isMarkedForReview(r, now)) return 'marked for review';
   const ms = new Date(r.nextReviewDate) - now;
   if (ms <= 0) return 'due now';

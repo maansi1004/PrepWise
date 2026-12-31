@@ -1200,4 +1200,31 @@ describe('universal resource manager: quick capture, pins, move, library, and ba
 
     expect((await alice.delete(`/api/tasks/weekly-goals/${g1.body.id}`)).status).toBe(204);
   });
+
+  it('keeps To Read, Reference, and Archived items out of Revise while promoting rated cards back into Revise', async () => {
+    const captured = await alice.post('/api/inbox/capture').send({
+      content: 'Stripe webhook setup checklist',
+    });
+    expect(captured.status).toBe(201);
+    expect(captured.body.status).toBe('to_read');
+
+    // Quick-captured Read-Later items do NOT clutter the Revise flashcard queue
+    expect((await alice.get('/api/revision')).body.map((r) => r.id)).not.toContain(captured.body.id);
+
+    // Explicitly switch to study -> appears in Revise
+    await alice.post(`/api/resources/${captured.body.id}/status`).send({ status: 'study' });
+    expect((await alice.get('/api/revision')).body.map((r) => r.id)).toContain(captured.body.id);
+
+    // Switch to reference -> excluded from Revise
+    expect((await bob.post(`/api/resources/${captured.body.id}/status`).send({ status: 'reference' })).status).toBe(404);
+    const refRes = await alice.post(`/api/resources/${captured.body.id}/status`).send({ status: 'reference' });
+    expect(refRes.body).toEqual({ id: captured.body.id, status: 'reference' });
+    expect((await alice.get('/api/revision')).body.map((r) => r.id)).not.toContain(captured.body.id);
+
+    // Rating recall as Hard opts it back into active study & Revise
+    await alice
+      .post(`/api/categories/${captured.body.category.id}/resources/${captured.body.id}/rate`)
+      .send({ rating: 'hard' });
+    expect((await alice.get('/api/revision')).body.map((r) => r.id)).toContain(captured.body.id);
+  });
 });

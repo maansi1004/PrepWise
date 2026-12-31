@@ -7,7 +7,7 @@ import {
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import ResourceBody from '../components/ResourceBody';
-import { errorMessage } from '../lib/format';
+import { errorMessage, reviewLabel } from '../lib/format';
 import { buildMarkdownExport, buildJsonExport, downloadTextFile } from '../lib/exportPack';
 import { highlightFor } from '../lib/theme';
 
@@ -28,11 +28,13 @@ function iconForKind(kind) {
 export default function LibraryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialFilter = searchParams.get('filter') || 'all';
+  const initialStatus = searchParams.get('status') || 'all';
 
   const [resources, setResources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState(initialFilter); // 'all' | 'pinned' | 'link' | 'file' | 'image' | 'note'
+  const [statusFilter, setStatusFilter] = useState(initialStatus); // 'all' | 'to_read' | 'reference' | 'pinned_ref' | 'study' | 'archived'
   const [activeTag, setActiveTag] = useState('');
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
@@ -70,11 +72,33 @@ export default function LibraryPage() {
     setSearchParams(next, { replace: true });
   };
 
+  const selectStatusFilter = (key) => {
+    setStatusFilter(key);
+    const next = new URLSearchParams(searchParams);
+    if (key === 'all') next.delete('status');
+    else next.set('status', key);
+    setSearchParams(next, { replace: true });
+  };
+
   const counts = useMemo(() => {
-    const out = { pinned: 0, link: 0, file: 0, image: 0, note: 0 };
+    const out = {
+      pinned: 0,
+      link: 0,
+      file: 0,
+      image: 0,
+      note: 0,
+      to_read: 0,
+      reference: 0,
+      pinned_ref: 0,
+      study: 0,
+      archived: 0,
+    };
     for (const r of resources) {
       if (r.pinned) out.pinned += 1;
       out[resourceKind(r)] += 1;
+      const st = r.status || 'study';
+      if (out[st] !== undefined) out[st] += 1;
+      if (r.pinned && st === 'reference') out.pinned_ref += 1;
     }
     return out;
   }, [resources]);
@@ -96,6 +120,11 @@ export default function LibraryPage() {
     const q = search.trim().toLowerCase();
     return resources
       .filter((r) => {
+        const st = r.status || 'study';
+        if (statusFilter === 'pinned_ref' && !(r.pinned && st === 'reference')) return false;
+        if (['to_read', 'reference', 'study', 'archived'].includes(statusFilter) && st !== statusFilter) {
+          return false;
+        }
         if (typeFilter === 'pinned' && !r.pinned) return false;
         if (['link', 'file', 'image', 'note'].includes(typeFilter) && resourceKind(r) !== typeFilter) {
           return false;
@@ -120,7 +149,18 @@ export default function LibraryPage() {
         return hay.includes(q);
       })
       .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
-  }, [resources, typeFilter, activeTag, search]);
+  }, [resources, typeFilter, statusFilter, activeTag, search]);
+
+  const handleStatusChange = async (r, nextStatus) => {
+    setPageError('');
+    try {
+      const res = await api.post(`/resources/${r.id}/status`, { status: nextStatus });
+      const saved = res.data?.status || nextStatus;
+      setResources((rs) => rs.map((x) => (x.id === r.id ? { ...x, status: saved } : x)));
+    } catch (err) {
+      setPageError(errorMessage(err, 'Could not update card mode'));
+    }
+  };
 
   const handleTogglePin = async (r) => {
     const nextPinned = !r.pinned;
@@ -266,6 +306,27 @@ export default function LibraryPage() {
         )}
       </div>
 
+      <div className="library-filter-bar" role="group" aria-label="Filter by workflow status">
+        {[
+          ['all', 'All Modes'],
+          ['to_read', `To Read (${counts.to_read})`],
+          ['reference', `Reference (${counts.reference})`],
+          ['pinned_ref', `★ Pinned Reference (${counts.pinned_ref})`],
+          ['study', `In Revise (${counts.study})`],
+          ['archived', `Archived (${counts.archived})`],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={`marked-filter-chip${statusFilter === key ? ' active' : ''}`}
+            aria-pressed={statusFilter === key}
+            onClick={() => selectStatusFilter(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="library-filter-bar" role="group" aria-label="Filter by resource type">
         {[
           ['all', `All (${resources.length})`],
@@ -331,10 +392,19 @@ export default function LibraryPage() {
             const folderPath = r.category?.subject?.name
               ? `${r.category.subject.name} → ${r.category.name}`
               : 'Folder';
+            const st = r.status || 'study';
+            const modeStamp =
+              st !== 'study'
+                ? st === 'to_read'
+                  ? ['to read', 'review-stamp to-read']
+                  : st === 'reference'
+                    ? [reviewLabel(r), 'review-stamp reference']
+                    : ['archived', 'review-stamp archived']
+                : null;
             return (
               <div
                 key={r.id}
-                className={`${r.fileName ? 'resource-card has-file' : 'resource-card'}${r.pinned ? ' is-pinned' : ''}`}
+                className={`${r.fileName ? 'resource-card has-file' : 'resource-card'}${r.pinned ? ' is-pinned' : ''}${st === 'archived' ? ' is-archived' : ''}`}
                 style={{ '--i': i }}
               >
                 <div className="resource-card-header">
@@ -342,11 +412,12 @@ export default function LibraryPage() {
                     <TypeIcon size={15} />
                   </span>
                   <span className="resource-title">{r.title}</span>
-                  {r.pinned && (
+                  {r.pinned && st !== 'reference' && (
                     <span className="pin-pill">
                       <Star size={11} className="pin-star-filled" /> Pinned
                     </span>
                   )}
+                  {modeStamp && <span className={modeStamp[1]}>{modeStamp[0]}</span>}
                   {r.topic && (
                     <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
                       {r.topic}
@@ -369,6 +440,17 @@ export default function LibraryPage() {
                     <Star size={12} className={r.pinned ? 'pin-star-filled' : ''} />
                     {r.pinned ? 'Unpin' : 'Pin'}
                   </button>
+                  <select
+                    className={`status-mode-select mode-${st}`}
+                    aria-label={`Mode for ${r.title}`}
+                    value={st}
+                    onChange={(e) => handleStatusChange(r, e.target.value)}
+                  >
+                    <option value="study">In Revise</option>
+                    <option value="to_read">To Read</option>
+                    <option value="reference">Reference</option>
+                    <option value="archived">Archived</option>
+                  </select>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm icon-btn"

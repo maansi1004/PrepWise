@@ -3,10 +3,19 @@ import {
   deriveCaptureTitle,
   parseBatchUrls,
   classifyResourceType,
+  normalizeResourceStatus,
   MAX_BATCH_URLS,
 } from '../src/controllers/libraryController.js';
 
-describe('libraryController helpers (Quick Capture, Type Classifier & Batch URLs)', () => {
+describe('libraryController helpers (Quick Capture, Type Classifier, Status & Batch URLs)', () => {
+  it('validates and normalizes resource workflow statuses with configurable fallbacks', () => {
+    expect(normalizeResourceStatus(undefined)).toEqual({ ok: true, status: 'study' });
+    expect(normalizeResourceStatus('', 'to_read')).toEqual({ ok: true, status: 'to_read' });
+    expect(normalizeResourceStatus('REFERENCE')).toEqual({ ok: true, status: 'reference' });
+    expect(normalizeResourceStatus('Archived')).toEqual({ ok: true, status: 'archived' });
+    expect(normalizeResourceStatus('bogus').ok).toBe(false);
+  });
+
   it('derives clean titles from explicit title, filename, markdown note, or URL', () => {
     expect(deriveCaptureTitle({ title: '  My Cheat Sheet ', content: 'ignored' })).toBe('My Cheat Sheet');
     expect(deriveCaptureTitle({ fileName: 'system_design-notes.pdf' })).toBe('system design notes');

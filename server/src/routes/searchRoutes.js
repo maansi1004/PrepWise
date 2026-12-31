@@ -2,7 +2,13 @@ import express from 'express';
 import upload from '../middleware/upload.js';
 import { searchResources, semanticSearch, getRevisionQueue } from '../controllers/resourceController.js';
 import { chatWithNotebook, createMockQuiz, evaluateQuizAnswer } from '../controllers/aiController.js';
-import { quickCapture, getAllUserResources, togglePinResource, moveResource } from '../controllers/libraryController.js';
+import {
+  quickCapture,
+  getAllUserResources,
+  togglePinResource,
+  moveResource,
+  updateResourceStatus,
+} from '../controllers/libraryController.js';
 import { getUsage } from '../services/aiService.js';
 
 // Cross-cutting routes that span every category: mounted at /api
@@ -14,6 +20,7 @@ export default function searchRoutes(auth, limits) {
   router.get('/revision', getRevisionQueue);
   router.get('/resources', getAllUserResources);
   router.post('/resources/:id/pin', togglePinResource);
+  router.post('/resources/:id/status', updateResourceStatus);
   router.post('/resources/:id/move', moveResource);
   router.post('/inbox/capture', limits.upload, upload.single('file'), quickCapture);
   router.get('/ai/usage', async (req, res) => res.json(await getUsage(req.user.id)));

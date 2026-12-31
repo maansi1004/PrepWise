@@ -11,6 +11,7 @@ export default function QuickCaptureModal({ open, onClose }) {
   const [topic, setTopic] = useState('');
   const [content, setContent] = useState('');
   const [url, setUrl] = useState('');
+  const [mode, setMode] = useState('to_read');
   const [file, setFile] = useState(null);
   const [subjects, setSubjects] = useState([]);
   const [subjectId, setSubjectId] = useState('');
@@ -52,6 +53,7 @@ export default function QuickCaptureModal({ open, onClose }) {
     setTopic('');
     setContent('');
     setUrl('');
+    setMode('to_read');
     setFile(null);
     setError('');
   };
@@ -73,6 +75,7 @@ export default function QuickCaptureModal({ open, onClose }) {
         if (content.trim()) data.append('content', content.trim());
         if (url.trim()) data.append('url', url.trim());
         if (categoryId) data.append('categoryId', categoryId);
+        if (mode !== 'to_read') data.append('status', mode);
         data.append('file', file);
         res = await api.post('/inbox/capture', data);
       } else {
@@ -82,6 +85,7 @@ export default function QuickCaptureModal({ open, onClose }) {
         if (content.trim()) payload.content = content.trim();
         if (url.trim()) payload.url = url.trim();
         if (categoryId) payload.categoryId = categoryId;
+        if (mode !== 'to_read') payload.status = mode;
         res = await api.post('/inbox/capture', payload);
       }
       setSavedCard(res.data);
@@ -176,14 +180,18 @@ export default function QuickCaptureModal({ open, onClose }) {
               </div>
             ) : (
               <div>
-                <span className="field-label">Tag (optional)</span>
-                <input
+                <span className="field-label">Card Mode</span>
+                <select
                   className="input"
-                  placeholder="Blank = AI auto-tags links & files"
-                  aria-label="Capture tag"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                />
+                  aria-label="Capture mode"
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value)}
+                >
+                  <option value="to_read">To Read (Read Later · skips Revise)</option>
+                  <option value="reference">Reference (Keep handy · skips Revise)</option>
+                  <option value="study">Study Card (Include in Revise deck)</option>
+                  <option value="archived">Archived</option>
+                </select>
               </div>
             )}
           </div>

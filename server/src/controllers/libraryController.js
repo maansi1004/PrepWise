@@ -12,6 +12,7 @@ import { indexResource, runInBackground, textForResource } from '../services/ind
 export const MAX_BATCH_URLS = 15;
 export const INBOX_SUBJECT_NAME = 'Quick Inbox';
 export const INBOX_CATEGORY_NAME = 'Unsorted';
+export const RESOURCE_STATUSES = ['study', 'to_read', 'reference', 'archived'];
 
 const PIN_DDL = [
   `CREATE TABLE IF NOT EXISTS "PinnedResource" (
@@ -23,6 +24,16 @@ const PIN_DDL = [
       FOREIGN KEY ("resourceId") REFERENCES "Resource"("id") ON DELETE CASCADE ON UPDATE CASCADE
   )`,
   `CREATE INDEX IF NOT EXISTS "PinnedResource_userId_pinnedAt_idx" ON "PinnedResource"("userId", "pinnedAt")`,
+  `CREATE TABLE IF NOT EXISTS "ResourceStatus" (
+    "resourceId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'study',
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ResourceStatus_pkey" PRIMARY KEY ("resourceId"),
+    CONSTRAINT "ResourceStatus_resourceId_fkey"
+      FOREIGN KEY ("resourceId") REFERENCES "Resource"("id") ON DELETE CASCADE ON UPDATE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS "ResourceStatus_userId_status_idx" ON "ResourceStatus"("userId", "status")`,
 ];
 
 let pinTableReady = null;
@@ -41,19 +52,70 @@ export async function ensurePinnedTable() {
   return pinTableReady;
 }
 
+export function normalizeResourceStatus(raw, fallback = 'study') {
+  if (raw === undefined || raw === null || str(raw) === '') {
+    return { ok: true, status: fallback };
+  }
+  const clean = str(raw).toLowerCase();
+  if (!RESOURCE_STATUSES.includes(clean)) {
+    return { ok: false, error: `Status must be one of: ${RESOURCE_STATUSES.join(', ')}` };
+  }
+  return { ok: true, status: clean };
+}
+
+export async function setStoredResourceStatus(userId, resourceId, status) {
+  await ensurePinnedTable();
+  if (!status || status === 'study') {
+    await prisma.$executeRaw`
+      DELETE FROM "ResourceStatus"
+      WHERE "resourceId" = ${resourceId} AND "userId" = ${userId}
+    `;
+    return 'study';
+  }
+  const now = new Date();
+  await prisma.$executeRaw`
+    INSERT INTO "ResourceStatus" ("resourceId", "userId", "status", "updatedAt")
+    VALUES (${resourceId}, ${userId}, ${status}, ${now})
+    ON CONFLICT ("resourceId")
+    DO UPDATE SET "status" = ${status}, "updatedAt" = ${now}
+  `;
+  return status;
+}
+
+export async function getNonStudyResourceIds(userId) {
+  try {
+    await ensurePinnedTable();
+    const rows = await prisma.$queryRaw`
+      SELECT "resourceId" FROM "ResourceStatus"
+      WHERE "userId" = ${userId} AND "status" <> 'study'
+    `;
+    return new Set(rows.map((r) => r.resourceId));
+  } catch {
+    return new Set();
+  }
+}
+
 export async function attachPinnedState(userId, rows) {
   const isArray = Array.isArray(rows);
   const list = isArray ? rows : rows ? [rows] : [];
   if (!list.length) return isArray ? [] : rows;
 
   let pinnedSet = new Set();
+  let statusMap = new Map();
   try {
     await ensurePinnedTable();
-    const pinnedRows = await prisma.$queryRaw`
-      SELECT "resourceId" FROM "PinnedResource"
-      WHERE "userId" = ${userId}
-    `;
+    const [pinnedRows, statusRows] = await Promise.all([
+      prisma.$queryRaw`
+        SELECT "resourceId" FROM "PinnedResource"
+        WHERE "userId" = ${userId}
+      `,
+      prisma.$queryRaw`
+        SELECT "resourceId", "status" FROM "ResourceStatus"
+        WHERE "userId" = ${userId}
+      `,
+    ]);
     pinnedSet = new Set(pinnedRows.map((r) => r.resourceId));
+    statusMap = new Map(statusRows.map((r) => [r.resourceId, r.status]));
   } catch {
     // Non-fatal fallback so basic resource listing never breaks.
   }
@@ -61,6 +123,7 @@ export async function attachPinnedState(userId, rows) {
   const enriched = list.map((item) => ({
     ...item,
     pinned: Boolean(item.pinned || pinnedSet.has(item.id)),
+    status: statusMap.get(item.id) || item.status || 'study',
   }));
   return isArray ? enriched : enriched[0];
 }
@@ -175,6 +238,10 @@ export async function quickCapture(req, res) {
   const url = normalizeUrl(body.url);
   if (url.error) return res.fail(400, url.error);
 
+  // Quick Capture defaults to 'to_read' (Read Later) so hasty bookmarks/snippets don't flood Revise.
+  const statusCheck = normalizeResourceStatus(body.status, 'to_read');
+  if (!statusCheck.ok) return res.fail(400, statusCheck.error);
+
   const content = str(body.content) || null;
   let topic = str(body.topic) || null;
 
@@ -286,10 +353,15 @@ export async function quickCapture(req, res) {
     return res.fail(500, 'Failed to save captured resource');
   }
 
+  if (statusCheck.status !== 'study') {
+    await setStoredResourceStatus(req.user.id, resource.id, statusCheck.status).catch(() => {});
+  }
+
   const presented = await presentResources(resource);
   res.status(201).json({
     ...presented,
     pinned: false,
+    status: statusCheck.status,
     category: {
       id: targetCategory.id,
       name: targetCategory.name,
@@ -305,6 +377,7 @@ export async function quickCapture(req, res) {
 // GET /api/resources — Cross-workspace "All Resources" explorer with type, pin, tag, and text filters.
 export async function getAllUserResources(req, res) {
   const typeFilter = str(req.query.type)?.toLowerCase() || '';
+  const statusFilter = str(req.query.status)?.toLowerCase() || '';
   const onlyPinned = req.query.pinned === 'true' || req.query.pinned === '1';
   const tagFilter = str(req.query.tag)?.toLowerCase() || '';
   const q = str(req.query.q)?.toLowerCase() || '';
@@ -321,6 +394,7 @@ export async function getAllUserResources(req, res) {
 
   const filtered = withPins.filter((r) => {
     if (onlyPinned && !r.pinned) return false;
+    if (statusFilter && statusFilter !== 'all' && (r.status || 'study') !== statusFilter) return false;
     if (typeFilter && typeFilter !== 'all' && classifyResourceType(r) !== typeFilter) return false;
     if (tagFilter && (r.topic || '').toLowerCase() !== tagFilter) return false;
     if (q) {
@@ -384,6 +458,24 @@ export async function togglePinResource(req, res) {
   res.json({ id: resource.id, pinned: nextPinned });
 }
 
+// POST /api/resources/:id/status — Set card workflow mode: 'study' | 'to_read' | 'reference' | 'archived'.
+export async function updateResourceStatus(req, res) {
+  const rawStatus = req.body?.status;
+  if (rawStatus === undefined || str(rawStatus) === '') {
+    return res.fail(400, `Status is required (${RESOURCE_STATUSES.join(', ')})`);
+  }
+  const check = normalizeResourceStatus(rawStatus);
+  if (!check.ok) return res.fail(400, check.error);
+
+  const resource = await prisma.resource.findFirst({
+    where: { id: req.params.id, category: { subject: { userId: req.user.id } } },
+  });
+  if (!resource) return res.fail(404, 'Resource not found');
+
+  const savedStatus = await setStoredResourceStatus(req.user.id, resource.id, check.status);
+  res.json({ id: resource.id, status: savedStatus });
+}
+
 // POST /api/resources/:id/move — Move any resource card (and its files, chunks, and pins) to another folder.
 export async function moveResource(req, res) {
   const targetCategoryId = str(req.body?.targetCategoryId);
@@ -416,6 +508,10 @@ export async function moveResource(req, res) {
 export async function batchImportLinks(req, res) {
   const parsed = parseBatchUrls(req.body?.urls ?? req.body?.rawUrls);
   if (!parsed.ok) return res.fail(400, parsed.error);
+
+  // Batch tab-dump links default to 'to_read' (Read Later) so 15 bookmarks don't flood Revise.
+  const statusCheck = normalizeResourceStatus(req.body?.status, 'to_read');
+  if (!statusCheck.ok) return res.fail(400, statusCheck.error);
 
   const category = await prisma.category.findFirst({
     where: { id: req.params.categoryId, subject: { userId: req.user.id } },
@@ -462,10 +558,16 @@ export async function batchImportLinks(req, res) {
     if (idxText.trim()) indexJobs.push([row.id, idxText]);
   }
 
+  if (statusCheck.status !== 'study') {
+    for (const row of createdRows) {
+      await setStoredResourceStatus(req.user.id, row.id, statusCheck.status).catch(() => {});
+    }
+  }
+
   const presented = await presentResources(createdRows);
   res.status(201).json({
     count: presented.length,
-    resources: presented.map((r) => ({ ...r, pinned: false })),
+    resources: presented.map((r) => ({ ...r, pinned: false, status: statusCheck.status })),
   });
 
   for (const [resId, idxText] of indexJobs) {

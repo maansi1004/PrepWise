@@ -42,6 +42,7 @@ export default function Dashboard() {
   const [editName, setEditName] = useState('');
   const [stats, setStats] = useState({ due: null, unreviewed: 0, today: null });
   const [pinnedCards, setPinnedCards] = useState([]);
+  const [toReadCount, setToReadCount] = useState(0);
 
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState('keyword'); // 'keyword' | 'meaning'
@@ -63,7 +64,8 @@ export default function Dashboard() {
       fetchList('/revision'),
       fetchList('/tasks'),
       fetchList('/resources?pinned=true'),
-    ]).then(([due, tasks, pinned]) => {
+      fetchList('/resources?status=to_read'),
+    ]).then(([due, tasks, pinned, toRead]) => {
       if (!alive) return;
       if (due) syncRevisionQueue(due);
       const validDue = due ? due.filter((r) => r && r.categoryId) : null;
@@ -78,6 +80,9 @@ export default function Dashboard() {
       });
       if (Array.isArray(pinned)) {
         setPinnedCards(pinned.filter((r) => r && r.pinned === true && r.categoryId).slice(0, 6));
+      }
+      if (Array.isArray(toRead)) {
+        setToReadCount(toRead.filter((r) => r && r.status === 'to_read' && r.categoryId).length);
       }
     });
     return () => { alive = false; };
@@ -300,42 +305,56 @@ export default function Dashboard() {
         )}
       </div>
 
-      {pinnedCards.length > 0 && (
+      {(pinnedCards.length > 0 || toReadCount > 0) && (
         <section className="pinned-desk-section" aria-label="Pinned Favorites">
           <div className="pinned-desk-head">
             <h2 className="section-label" style={{ margin: 0 }}>
               <Star size={20} />
-              <span>Pinned on Your Desk</span>
-              <span className="section-count">{pinnedCards.length}</span>
+              <span>Pinned &amp; Read Later</span>
+              {pinnedCards.length > 0 && <span className="section-count">{pinnedCards.length} pinned</span>}
             </h2>
-            <Link to="/library?filter=pinned" className="btn btn-ghost btn-sm icon-btn">
-              View all in Library &rarr;
-            </Link>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {toReadCount > 0 && (
+                <Link to="/library?status=to_read" className="btn btn-ghost btn-sm icon-btn">
+                  To Read ({toReadCount}) &rarr;
+                </Link>
+              )}
+              <Link to="/library?filter=pinned" className="btn btn-ghost btn-sm icon-btn">
+                View Library &rarr;
+              </Link>
+            </div>
           </div>
-          <div className="pinned-grid">
-            {pinnedCards.map((r) => (
-              <Link
-                key={r.id}
-                to={`/categories/${r.categoryId}`}
-                className="pinned-mini-card"
-              >
-                <div className="pinned-mini-top">
-                  <Star size={13} className="pin-star-filled" />
-                  <span className="pinned-mini-title">{r.title}</span>
-                  {r.topic && (
-                    <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
-                      {r.topic}
+          {pinnedCards.length > 0 && (
+            <div className="pinned-grid">
+              {pinnedCards.map((r) => (
+                <Link
+                  key={r.id}
+                  to={`/categories/${r.categoryId}`}
+                  className="pinned-mini-card"
+                >
+                  <div className="pinned-mini-top">
+                    <Star size={13} className="pin-star-filled" />
+                    <span className="pinned-mini-title">{r.title}</span>
+                    {r.status === 'reference' && (
+                      <span className="review-stamp reference" style={{ marginLeft: 0 }}>
+                        Reference
+                      </span>
+                    )}
+                    {r.topic && (
+                      <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
+                        {r.topic}
+                      </span>
+                    )}
+                  </div>
+                  {r.category?.subject?.name && (
+                    <span className="meta">
+                      {r.category.subject.name} &rarr; {r.category.name}
                     </span>
                   )}
-                </div>
-                {r.category?.subject?.name && (
-                  <span className="meta">
-                    {r.category.subject.name} &rarr; {r.category.name}
-                  </span>
-                )}
-              </Link>
-            ))}
-          </div>
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, FolderOpen, PartyPopper, Flame, ListTodo } from 'lucide-react';
+import { CheckCircle2, FolderOpen, PartyPopper, Flame, ListTodo, BookMarked } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
 import ResourceBody from '../components/ResourceBody';
@@ -66,6 +66,22 @@ export default function RevisionPage() {
       setReviewed((n) => n + 1);
     } catch (err) {
       setError(errorMessage(err, 'Could not save your rating'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleMoveOutOfRevise = async (resource, nextStatus) => {
+    setBusyId(resource.id);
+    setError('');
+    try {
+      await api.post(`/resources/${resource.id}/status`, { status: nextStatus });
+      const wasMarked = isMarkedOrDue(resource);
+      if (wasMarked) setMarkedCount((c) => Math.max(0, c - 1));
+      syncResourceRating({ ...resource, status: nextStatus });
+      setQueue((q) => q.filter((r) => r.id !== resource.id));
+    } catch (err) {
+      setError(errorMessage(err, 'Could not update card mode'));
     } finally {
       setBusyId(null);
     }
@@ -178,6 +194,14 @@ export default function RevisionPage() {
                   <Link to={`/categories/${r.categoryId}`} className="btn btn-ghost btn-sm icon-btn">
                     <FolderOpen size={13} /> Open category
                   </Link>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm icon-btn"
+                    disabled={busyId === r.id}
+                    onClick={() => handleMoveOutOfRevise(r, 'reference')}
+                  >
+                    <BookMarked size={13} /> Keep as Reference
+                  </button>
                 </div>
               </div>
             );

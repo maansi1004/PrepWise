@@ -13,7 +13,7 @@ import { syncCategoryResources, syncResourceRating, removeMarkedResource } from 
 import { buildMarkdownExport, buildJsonExport, downloadTextFile } from '../lib/exportPack';
 import { highlightFor } from '../lib/theme';
 
-const EMPTY = { title: '', topic: '', content: '', url: '' };
+const EMPTY = { title: '', topic: '', content: '', url: '', status: 'study' };
 const RATINGS = [
   ['again', 'Again', 'rate-again'],
   ['hard', 'Hard', 'rate-hard'],
@@ -42,6 +42,9 @@ function typeOf(r) {
 function stampClass(label) {
   if (label === 'marked for review') return 'review-stamp marked';
   if (label === 'due now') return 'review-stamp due';
+  if (label === 'to read') return 'review-stamp to-read';
+  if (label === 'reference' || label === 'pinned reference') return 'review-stamp reference';
+  if (label === 'archived') return 'review-stamp archived';
   if (label === 'not reviewed yet') return 'review-stamp';
   return 'review-stamp fresh';
 }
@@ -55,6 +58,7 @@ export default function CategoryPage() {
   const [search, setSearch] = useState('');
   const [onlyMarked, setOnlyMarked] = useState(false);
   const [onlyPinned, setOnlyPinned] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'to_read' | 'reference' | 'study' | 'archived'
   const [showForm, setShowForm] = useState(false);
   const [showBatchLinks, setShowBatchLinks] = useState(false);
   const [batchUrlsText, setBatchUrlsText] = useState('');
@@ -111,7 +115,13 @@ export default function CategoryPage() {
 
   const startEdit = (r) => {
     setEditingId(r.id);
-    setForm({ title: r.title, topic: r.topic || '', content: r.content || '', url: r.url || '' });
+    setForm({
+      title: r.title,
+      topic: r.topic || '',
+      content: r.content || '',
+      url: r.url || '',
+      status: r.status || 'study',
+    });
     setFile(null);
     setError('');
     setShowBatchLinks(false);
@@ -125,13 +135,19 @@ export default function CategoryPage() {
     setSubmitting(true);
     try {
       if (editingId) {
-        await api.patch(`${base}/${editingId}`, form);
+        const { status, ...patchFields } = form;
+        await api.patch(`${base}/${editingId}`, patchFields);
+        const existing = resources.find((x) => x.id === editingId);
+        if (status && status !== (existing?.status || 'study')) {
+          await api.post(`/resources/${editingId}/status`, { status });
+        }
       } else {
         const data = new FormData();
         data.append('title', form.title);
         data.append('topic', form.topic);
         if (form.content) data.append('content', form.content);
         if (form.url) data.append('url', form.url);
+        if (form.status && form.status !== 'study') data.append('status', form.status);
         if (file) data.append('file', file);
         await api.post(base, data);
       }
@@ -172,6 +188,24 @@ export default function CategoryPage() {
       removeMarkedResource(id);
     } catch (err) {
       setPageError(errorMessage(err, 'Could not delete resource'));
+    }
+  };
+
+  const handleStatusChange = async (r, nextStatus) => {
+    setPageError('');
+    try {
+      const res = await api.post(`/resources/${r.id}/status`, { status: nextStatus });
+      const saved = res.data?.status || nextStatus;
+      const updated = { ...r, status: saved };
+      setResources((rs) => rs.map((x) => (x.id === r.id ? updated : x)));
+      syncResourceRating(updated);
+      setNotice(
+        saved === 'study'
+          ? `Added "${r.title}" to your Revise study deck.`
+          : `Set "${r.title}" to ${saved === 'to_read' ? 'To Read' : saved === 'reference' ? 'Reference' : 'Archived'} (excluded from Revise).`,
+      );
+    } catch (err) {
+      setPageError(errorMessage(err, 'Could not update card status'));
     }
   };
 
@@ -256,6 +290,7 @@ export default function CategoryPage() {
       const fallback = existing
         ? {
             ...existing,
+            status: 'study',
             dateRevised: new Date().toISOString(),
             intervalDays: isFlagged ? 0 : 1,
             nextReviewDate: isFlagged
@@ -263,7 +298,7 @@ export default function CategoryPage() {
               : new Date(Date.now() + 86400000).toISOString(),
           }
         : res.data;
-      const updated = res.data?.nextReviewDate ? { ...existing, ...res.data } : fallback;
+      const updated = res.data?.nextReviewDate ? { ...existing, ...res.data, status: 'study' } : fallback;
       setResources((rs) => rs.map((r) => (r.id === id ? updated : r)));
       syncResourceRating(updated);
       setRatingOpenId(null);
@@ -334,9 +369,20 @@ export default function CategoryPage() {
     [resources],
   );
 
+  const statusCounts = useMemo(() => {
+    const out = { to_read: 0, reference: 0, study: 0, archived: 0 };
+    for (const r of resources) {
+      const s = r.status || 'study';
+      if (out[s] !== undefined) out[s] += 1;
+    }
+    return out;
+  }, [resources]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const matched = resources.filter((r) => {
+      const s = r.status || 'study';
+      if (statusFilter !== 'all' && s !== statusFilter) return false;
       if (onlyMarked && !isMarkedOrDue(r)) return false;
       if (onlyPinned && !r.pinned) return false;
       if (!q) return true;
@@ -347,7 +393,7 @@ export default function CategoryPage() {
       );
     });
     return [...matched].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
-  }, [resources, search, onlyMarked, onlyPinned]);
+  }, [resources, search, onlyMarked, onlyPinned, statusFilter]);
 
   return (
     <Shell backTo="/dashboard" backLabel="Subjects" folio="Folder · Resource Cards">
@@ -418,6 +464,28 @@ export default function CategoryPage() {
         )}
       </div>
 
+      {!loading && (statusCounts.to_read > 0 || statusCounts.reference > 0 || statusCounts.archived > 0) && (
+        <div className="library-filter-bar" role="group" aria-label="Filter by card mode">
+          {[
+            ['all', `All (${resources.length})`],
+            ['to_read', `To Read (${statusCounts.to_read})`],
+            ['reference', `Reference (${statusCounts.reference})`],
+            ['study', `In Revise (${statusCounts.study})`],
+            ['archived', `Archived (${statusCounts.archived})`],
+          ].map(([key, text]) => (
+            <button
+              key={key}
+              type="button"
+              className={`marked-filter-chip${statusFilter === key ? ' active' : ''}`}
+              aria-pressed={statusFilter === key}
+              onClick={() => setStatusFilter(key)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
+
       {loading ? (
         <p className="loading-text">Loading...</p>
       ) : filtered.length === 0 ? (
@@ -442,7 +510,7 @@ export default function CategoryPage() {
             return (
               <div
                 key={r.id}
-                className={`${r.fileName ? 'resource-card has-file' : 'resource-card'}${r.pinned ? ' is-pinned' : ''}`}
+                className={`${r.fileName ? 'resource-card has-file' : 'resource-card'}${r.pinned ? ' is-pinned' : ''}${r.status === 'archived' ? ' is-archived' : ''}`}
                 style={{ '--i': i }}
               >
                 <div className="resource-card-header">
@@ -475,6 +543,17 @@ export default function CategoryPage() {
                     <Star size={12} className={r.pinned ? 'pin-star-filled' : ''} />
                     {r.pinned ? 'Unpin' : 'Pin'}
                   </button>
+                  <select
+                    className={`status-mode-select mode-${r.status || 'study'}`}
+                    aria-label={`Mode for ${r.title}`}
+                    value={r.status || 'study'}
+                    onChange={(e) => handleStatusChange(r, e.target.value)}
+                  >
+                    <option value="study">In Revise</option>
+                    <option value="to_read">To Read</option>
+                    <option value="reference">Reference</option>
+                    <option value="archived">Archived</option>
+                  </select>
                   <button type="button" className="btn btn-ghost btn-sm icon-btn" onClick={() => startEdit(r)}>
                     <Pencil size={12} /> Edit
                   </button>
@@ -666,15 +745,31 @@ export default function CategoryPage() {
               onChange={setField('content')}
             />
           </div>
-          <div>
-            <span className="field-label">Reference URL</span>
-            <input
-              className="input"
-              placeholder="https://... (public articles & GitHub files are auto-summarized & AI-indexed)"
-              aria-label="URL"
-              value={form.url}
-              onChange={setField('url')}
-            />
+          <div className="form-split">
+            <div>
+              <span className="field-label">Reference URL</span>
+              <input
+                className="input"
+                placeholder="https://... (public articles & GitHub files are auto-summarized & AI-indexed)"
+                aria-label="URL"
+                value={form.url}
+                onChange={setField('url')}
+              />
+            </div>
+            <div>
+              <span className="field-label">Card Mode</span>
+              <select
+                className="input"
+                aria-label="Card mode"
+                value={form.status}
+                onChange={setField('status')}
+              >
+                <option value="study">Study Card (Include in Revise deck)</option>
+                <option value="to_read">To Read (Read Later · skips Revise)</option>
+                <option value="reference">Reference (Cheat sheet / doc · skips Revise)</option>
+                <option value="archived">Archived</option>
+              </select>
+            </div>
           </div>
           {!editingId && (
             <label className="file-input-label">
