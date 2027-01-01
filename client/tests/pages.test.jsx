@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { auth, resetAuth, renderAt, apiError } from './helpers.jsx';
 
@@ -24,6 +24,7 @@ const { default: Login } = await import('../src/pages/Login.jsx');
 const { default: Register } = await import('../src/pages/Register.jsx');
 const { resetRevisionStore } = await import('../src/lib/revisionStore.js');
 const { resetFocusTimer } = await import('../src/components/FocusTimer.jsx');
+const { resetReminderStore } = await import('../src/lib/reminderStore.js');
 const { getDailyQuote } = await import('../src/lib/quotes.js');
 const { buildMarkdownExport, buildJsonExport } = await import('../src/lib/exportPack.js');
 const { buildClipperBookmarklet } = await import('../src/lib/bookmarklet.js');
@@ -33,6 +34,8 @@ beforeEach(() => {
   resetAuth();
   resetRevisionStore();
   resetFocusTimer();
+  resetReminderStore();
+  localStorage.clear();
   vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
@@ -778,6 +781,50 @@ describe('TasksPage', () => {
     // Navigate to next week
     await user.click(within(weeklySection).getByRole('button', { name: 'Next week' }));
     expect(within(weeklySection).getByRole('button', { name: 'This Week' })).toBeInTheDocument();
+  });
+
+  it('schedules a timed reminder and pops the live Reminder Alert dialog when its set time arrives', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [] });
+
+    // Schedule a reminder due 180ms from now so we can verify real wakeup popup + snooze + done
+    const soonIso = new Date(Date.now() + 180).toISOString();
+    api.post.mockResolvedValueOnce({
+      data: {
+        id: 'rem-1',
+        title: 'Submit backend assignment',
+        remindAt: soonIso,
+        completed: false,
+      },
+    });
+
+    renderAt(<TasksPage />);
+    const remSection = await screen.findByRole('region', { name: 'Timed Reminders' });
+    await user.click(within(remSection).getByRole('button', { name: '+3 hrs' }));
+    await user.type(within(remSection).getByLabelText('Reminder text'), 'Submit backend assignment');
+    await user.click(within(remSection).getByRole('button', { name: /Set Reminder/ }));
+
+    expect(api.post).toHaveBeenCalledWith(
+      '/reminders',
+      expect.objectContaining({ title: 'Submit backend assignment' }),
+    );
+    expect(await within(remSection).findByText('Submit backend assignment')).toBeInTheDocument();
+
+    // Wait for the scheduled time (180ms) to arrive -> global Reminder Alert pops automatically!
+    const popup = await screen.findByRole('alertdialog', { name: 'Reminder Alert' }, { timeout: 3000 });
+    expect(within(popup).getByText('Reminder Due Now')).toBeInTheDocument();
+    expect(within(popup).getByText('Submit backend assignment')).toBeInTheDocument();
+
+    // Snooze +1h -> popup closes immediately until the new time
+    const snoozedIso = new Date(Date.now() + 3600000).toISOString();
+    api.patch.mockResolvedValueOnce({
+      data: { id: 'rem-1', title: 'Submit backend assignment', remindAt: snoozedIso, completed: false },
+    });
+    await user.click(within(popup).getByRole('button', { name: 'Snooze +1h' }));
+    expect(api.patch).toHaveBeenCalledWith('/reminders/rem-1/snooze', { minutes: 60 });
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog', { name: 'Reminder Alert' })).not.toBeInTheDocument(),
+    );
   });
 });
 

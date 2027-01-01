@@ -69,7 +69,7 @@ flowchart LR
 | **1-Click Atomic Flashcards** | Distills long notes, PDFs, slide decks, or diagrams into bite-sized `Q: ...` active-recall cards inside the same folder, automatically indexed and queued for revision. |
 | **SM-2 Spaced Repetition** | Adaptive recall scheduler (*Again / Hard / Good / Easy*) adjusting per-card `easeFactor` (floor `1.3`) and `intervalDays`, keeping *Hard / Again* cards flagged across Dashboard, Folders, Revise, and Tasks until mastered. |
 | **Coding Hub (Practice + Project Ideas)** | Two-part coding workspace: **(1) LeetCode & DSA Practice Tracker** with problem notes, pattern tags, difficulty badges, and an automatic **3-day review loop**, and **(2) Project Ideas Space** to store build blueprints, tech stacks, stages (*Idea → Shipped*), and attached reference links/notes. |
-| **Weekly Goals & Daily Study Planner** | Dedicated **Weekly Goals** focus board (week-by-week navigation, inline edit, progress bar) + interactive **7-Day Week Strip**, **Marked for Revision** checklist section, daily bullet-journal tasks, and a rotating **Daily Motivational Quote** on the sidebar Desk Note. |
+| **Weekly Goals, Timed Reminders & Planner** | Dedicated **Weekly Goals** focus board + interactive **7-Day Week Strip**, **Timed Reminders** (`+1h / +3h / +6h / +1d / +3d` or custom date-time) that **pop live on-screen alerts & desktop notifications** at the set time (with 1-click *Snooze* & *Done*), **Marked for Revision** checklist, and a rotating **Daily Motivational Quote**. |
 
 ---
 

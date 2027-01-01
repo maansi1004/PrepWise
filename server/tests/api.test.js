@@ -1260,4 +1260,33 @@ describe('universal resource manager: quick capture, pins, move, library, and ba
     expect((await alice.delete(`/api/categories/${category.id}/share`)).status).toBe(204);
     expect((await anon.get(`/api/public/shares/${shared.body.token}`)).status).toBe(404);
   });
+
+  it('schedules, snoozes, completes, deletes, and isolates timed reminders', async () => {
+    const dueIso = new Date(Date.now() + 3600000).toISOString();
+    const created = await alice.post('/api/reminders').send({
+      title: 'Join system design mock call',
+      remindAt: dueIso,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      title: 'Join system design mock call',
+      completed: false,
+    });
+
+    expect((await bob.get('/api/reminders')).body).toEqual([]);
+    expect((await bob.patch(`/api/reminders/${created.body.id}/complete`).send({ completed: true })).status).toBe(404);
+
+    const snoozed = await alice
+      .patch(`/api/reminders/${created.body.id}/snooze`)
+      .send({ minutes: 180 });
+    expect(snoozed.status).toBe(200);
+    expect(new Date(snoozed.body.remindAt).getTime()).toBeGreaterThan(Date.now() + 170 * 60000);
+
+    const done = await alice
+      .patch(`/api/reminders/${created.body.id}/complete`)
+      .send({ completed: true });
+    expect(done.body.completed).toBe(true);
+
+    expect((await alice.delete(`/api/reminders/${created.body.id}`)).status).toBe(204);
+  });
 });

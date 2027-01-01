@@ -10,6 +10,7 @@ import resourceRoutes from './routes/resourceRoutes.js';
 import searchRoutes from './routes/searchRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
 import codingRoutes from './routes/codingRoutes.js';
+import reminderRoutes from './routes/reminderRoutes.js';
 import {
   getCategoryShare,
   createCategoryShare,
@@ -54,6 +55,7 @@ export function createApp({ auth = createAuthMiddleware(), limits: limitOverride
   app.use('/api/subjects', subjectRoutes(auth));
   app.use('/api/categories/:categoryId/resources', resourceRoutes(auth, limits));
   app.use('/api/tasks', taskRoutes(auth));
+  app.use('/api/reminders', reminderRoutes(auth));
   app.use('/api/coding', codingRoutes(auth));
   app.use('/api', searchRoutes(auth, limits));
 

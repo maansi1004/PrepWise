@@ -2,10 +2,11 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Plus, Trash2, ListTodo, Flame, RefreshCw, FolderOpen, Target,
-  ChevronLeft, ChevronRight, Pencil, X,
+  ChevronLeft, ChevronRight, Pencil, X, Bell, BellRing, Clock,
 } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
+import { useAuth } from '../context/AuthContext';
 import {
   errorMessage,
   todayLocalISO,
@@ -19,9 +20,28 @@ import {
   formatWeekRange,
 } from '../lib/format';
 import { syncRevisionQueue, syncResourceRating } from '../lib/revisionStore';
+import {
+  syncReminders,
+  upsertReminder,
+  removeReminder,
+  isValidReminderRow,
+  toDateTimeLocalValue,
+  formatReminderDateTime,
+  formatReminderRelative,
+} from '../lib/reminderStore';
 import { highlightFor } from '../lib/theme';
 
+const REMINDER_OFFSETS = [
+  { label: '+1 hr', minutes: 60 },
+  { label: '+3 hrs', minutes: 180 },
+  { label: '+6 hrs', minutes: 360 },
+  { label: '+1 day', minutes: 1440 },
+  { label: '+3 days', minutes: 4320 },
+];
+
 export default function TasksPage() {
+  const { user } = useAuth();
+  const userKey = user?.id || user?.email || 'guest';
   const today = todayLocalISO();
   const currentWeekStart = useMemo(() => startOfWeekISO(today), [today]);
 
@@ -32,6 +52,16 @@ export default function TasksPage() {
   const [error, setError] = useState('');
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(today);
+
+  // Timed Reminders state
+  const [reminders, setReminders] = useState([]);
+  const [reminderText, setReminderText] = useState('');
+  const [remindAtInput, setRemindAtInput] = useState(() =>
+    toDateTimeLocalValue(new Date(Date.now() + 60 * 60000)),
+  );
+  const [notifPerm, setNotifPerm] = useState(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported',
+  );
 
   // Weekly Planner & Weekly Goals state
   const [weekStart, setWeekStart] = useState(currentWeekStart);
@@ -57,8 +87,28 @@ export default function TasksPage() {
       })
       .catch(() => {});
 
-    return () => { alive = false; };
-  }, []);
+    Promise.resolve()
+      .then(() => api.get('/reminders'))
+      .then((res) => {
+        if (!alive || !Array.isArray(res?.data)) return;
+        const valid = res.data.filter(isValidReminderRow);
+        setReminders(valid);
+        syncReminders(valid, userKey);
+      })
+      .catch(() => {});
+
+    const onReminderUpdated = (e) => {
+      const item = e.detail;
+      if (!isValidReminderRow(item)) return;
+      setReminders((prev) => prev.map((x) => (x.id === item.id ? item : x)));
+    };
+    window.addEventListener('prepall:reminder-updated', onReminderUpdated);
+
+    return () => {
+      alive = false;
+      window.removeEventListener('prepall:reminder-updated', onReminderUpdated);
+    };
+  }, [userKey]);
 
   useEffect(() => {
     let alive = true;
@@ -129,6 +179,76 @@ export default function TasksPage() {
   const handlePickWeekDay = (dayIso) => {
     setDate(dayIso);
     setSelectedDay((cur) => (cur === dayIso ? '' : dayIso));
+  };
+
+  // ---------------- Timed Reminders Handlers
+
+  const applyReminderOffset = (minutes) => {
+    setRemindAtInput(toDateTimeLocalValue(new Date(Date.now() + minutes * 60000)));
+  };
+
+  const handleEnableBrowserAlerts = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const perm = await window.Notification.requestPermission();
+      setNotifPerm(perm);
+    } catch {
+      // Ignore browser permission dialog errors.
+    }
+  };
+
+  const handleCreateReminder = async (e) => {
+    e.preventDefault();
+    if (!reminderText.trim()) return;
+    const parsed = new Date(remindAtInput);
+    if (Number.isNaN(parsed.getTime())) {
+      setError('Pick a valid date and time for your reminder');
+      return;
+    }
+    try {
+      const res = await api.post('/reminders', {
+        title: reminderText.trim(),
+        remindAt: parsed.toISOString(),
+      });
+      setReminders((prev) =>
+        [...prev, res.data].sort((a, b) => Number(a.completed) - Number(b.completed) || new Date(a.remindAt) - new Date(b.remindAt)),
+      );
+      upsertReminder(res.data, userKey);
+      setReminderText('');
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err, 'Could not set reminder'));
+    }
+  };
+
+  const handleToggleReminder = async (r) => {
+    try {
+      const res = await api.patch(`/reminders/${r.id}/complete`, { completed: !r.completed });
+      setReminders((prev) => prev.map((x) => (x.id === r.id ? res.data : x)));
+      upsertReminder(res.data, userKey);
+    } catch (err) {
+      setError(errorMessage(err, 'Could not update reminder'));
+    }
+  };
+
+  const handleSnoozeReminderRow = async (r, minutes = 60) => {
+    try {
+      const res = await api.patch(`/reminders/${r.id}/snooze`, { minutes });
+      setReminders((prev) => prev.map((x) => (x.id === r.id ? res.data : x)));
+      upsertReminder(res.data, userKey);
+    } catch (err) {
+      setError(errorMessage(err, 'Could not snooze reminder'));
+    }
+  };
+
+  const handleDeleteReminder = async (id) => {
+    try {
+      await api.delete(`/reminders/${id}`);
+      setReminders((prev) => prev.filter((x) => x.id !== id));
+      removeReminder(id);
+    } catch (err) {
+      setError(errorMessage(err, 'Could not delete reminder'));
+    }
   };
 
   // ---------------- Daily Tasks & Revision Handlers
@@ -383,6 +503,123 @@ export default function TasksPage() {
             );
           })}
         </div>
+      </section>
+
+      {/* ===================================================================
+          TIMED REMINDERS SECTION (POPS ALERT AT SCHEDULED TIME)
+         =================================================================== */}
+      <section className="reminders-card" aria-label="Timed Reminders">
+        <div className="reminders-top">
+          <div className="reminders-heading-wrap">
+            <div className="weekly-planner-heading">
+              <BellRing size={20} />
+              <span>Timed Reminders</span>
+            </div>
+            {reminders.filter((r) => !r.completed).length > 0 && (
+              <span className="section-count">
+                {reminders.filter((r) => !r.completed).length} active
+              </span>
+            )}
+          </div>
+
+          {notifPerm === 'default' && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm icon-btn"
+              onClick={handleEnableBrowserAlerts}
+            >
+              <Bell size={13} /> Enable Desktop Alerts
+            </button>
+          )}
+        </div>
+
+        <p className="reminders-subtitle">
+          Schedule anything you want to be reminded of in a few hours or days — PrepAll pops an alert right on your screen when the time arrives.
+        </p>
+
+        <form onSubmit={handleCreateReminder} className="reminder-form">
+          <input
+            className="input"
+            placeholder="Remind me to... (e.g. Submit OA, revise graphs in 3 hrs, follow up tomorrow)"
+            aria-label="Reminder text"
+            value={reminderText}
+            onChange={(e) => setReminderText(e.target.value)}
+          />
+          <input
+            className="input"
+            type="datetime-local"
+            aria-label="Reminder date and time"
+            value={remindAtInput}
+            onChange={(e) => setRemindAtInput(e.target.value)}
+          />
+          <button className="btn btn-primary btn-sm icon-btn" type="submit">
+            <Bell size={14} /> Set Reminder
+          </button>
+        </form>
+
+        <div className="reminder-quick-chips" role="group" aria-label="Quick reminder time offsets">
+          <span className="meta">Quick set:</span>
+          {REMINDER_OFFSETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              className="preset-chip"
+              onClick={() => applyReminderOffset(preset.minutes)}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
+        {reminders.length > 0 && (
+          <div className="task-list reminders-list">
+            {reminders.map((r) => {
+              const rel = formatReminderRelative(r.remindAt);
+              const isDue = !r.completed && rel === 'Due now';
+              return (
+                <div key={r.id} className="task-row reminder-row">
+                  <input
+                    type="checkbox"
+                    aria-label={`Complete reminder "${r.title}"`}
+                    checked={Boolean(r.completed)}
+                    onChange={() => handleToggleReminder(r)}
+                  />
+                  <div className="reminder-row-main">
+                    <span className={r.completed ? 'task-title done' : 'task-title'}>
+                      {r.title}
+                    </span>
+                    <span className="meta reminder-row-time">
+                      <Clock size={11} /> {formatReminderDateTime(r.remindAt)}
+                    </span>
+                  </div>
+                  {!r.completed && (
+                    <span className={isDue ? 'review-stamp due' : 'review-stamp to-read'}>
+                      {rel}
+                    </span>
+                  )}
+                  {!r.completed && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Snooze reminder "${r.title}" 1 hour`}
+                      onClick={() => handleSnoozeReminderRow(r, 60)}
+                    >
+                      +1h
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    aria-label={`Delete reminder "${r.title}"`}
+                    onClick={() => handleDeleteReminder(r.id)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <form onSubmit={handleCreate} className="form-card task-form">

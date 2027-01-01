@@ -8,6 +8,7 @@ import Shell from '../components/Shell';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage, todayLocalISO, isMarkedOrDue } from '../lib/format';
 import { syncRevisionQueue } from '../lib/revisionStore';
+import { syncReminders, isValidReminderRow } from '../lib/reminderStore';
 import { greeting, highlightFor, noteColor, subjectIcon, tilt } from '../lib/theme';
 
 const SUBJECT_PRESETS = ['Quick Inbox', 'Reading List', 'Code & Snippets', 'Work & Research', 'System Design', 'DSA'];
@@ -65,9 +66,16 @@ export default function Dashboard() {
       fetchList('/tasks'),
       fetchList('/resources?pinned=true'),
       fetchList('/resources?status=to_read'),
-    ]).then(([due, tasks, pinned, toRead]) => {
+      fetchList('/reminders'),
+    ]).then(([due, tasks, pinned, toRead, reminders]) => {
       if (!alive) return;
       if (due) syncRevisionQueue(due);
+      if (Array.isArray(reminders)) {
+        const validReminders = reminders.filter(isValidReminderRow);
+        if (validReminders.length > 0) {
+          syncReminders(validReminders, user?.id || user?.email || 'guest');
+        }
+      }
       const validDue = due ? due.filter((r) => r && r.categoryId) : null;
       const marked = validDue ? validDue.filter((r) => isMarkedOrDue(r)).length : null;
       const unreviewed = validDue && marked !== null ? Math.max(0, validDue.length - marked) : 0;

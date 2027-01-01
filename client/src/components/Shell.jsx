@@ -10,6 +10,7 @@ import { getDailyQuote } from '../lib/quotes';
 import QuickCaptureModal from './QuickCaptureModal';
 import ScratchpadDrawer from './ScratchpadDrawer';
 import FocusTimerDrawer, { useFocusTimer, formatTimerClock } from './FocusTimer';
+import ReminderPopup from './ReminderPopup';
 
 export default function Shell({ children, backTo, backLabel, folio = 'Study Desk · Vol. I' }) {
   const { user, logout } = useAuth();
@@ -151,6 +152,7 @@ export default function Shell({ children, backTo, backLabel, folio = 'Study Desk
       </main>
 
       <QuickCaptureModal open={captureOpen} onClose={() => setCaptureOpen(false)} />
+      <ReminderPopup userKey={user?.id || user?.email || 'guest'} />
     </div>
   );
 }

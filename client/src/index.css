@@ -4163,3 +4163,166 @@ button.marked-filter-chip:hover {
   gap: 7px;
   flex-wrap: wrap;
 }
+
+/* ==========================================================================
+   Timed Reminders Section & Global Due-Time Popup Alert
+   ========================================================================== */
+
+.reminders-card {
+  margin: 0 0 22px;
+  padding: 18px 20px 14px;
+  background: linear-gradient(180deg, #fffaf5 0%, #fff1e4 100%);
+  border: 1.5px solid rgba(179, 92, 14, 0.34);
+  border-left: 4px solid var(--orange-ink);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.reminders-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.reminders-heading-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.reminders-heading-wrap svg {
+  color: var(--orange-ink);
+}
+
+.reminders-subtitle {
+  margin: 6px 0 12px;
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  color: var(--ink-muted);
+}
+
+.reminder-form {
+  display: grid;
+  grid-template-columns: 1fr 210px auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.reminder-quick-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 10px 0 4px;
+}
+
+.reminders-list {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(179, 92, 14, 0.25);
+}
+
+.reminder-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reminder-row-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.reminder-row .review-stamp {
+  margin-left: 0;
+}
+
+/* Global Real-Time Reminder Popup Toast */
+.reminder-toast-stack {
+  position: fixed;
+  top: 22px;
+  right: 22px;
+  z-index: 96;
+  width: min(390px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.reminder-toast-card {
+  padding: 16px 18px;
+  background: linear-gradient(180deg, #fffbe8 0%, #ffefbe 100%);
+  border: 2px solid var(--ink);
+  border-left: 5px solid var(--red-ink);
+  border-radius: 12px;
+  box-shadow:
+    3px 3px 0 rgba(31, 29, 26, 0.9),
+    0 18px 36px rgba(20, 14, 5, 0.32);
+  animation: slideDown 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.reminder-toast-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.reminder-toast-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--red-ink);
+}
+
+@keyframes bellSwing {
+  0%, 100% { rotate: 0deg; }
+  20% { rotate: 14deg; }
+  40% { rotate: -12deg; }
+  60% { rotate: 8deg; }
+  80% { rotate: -5deg; }
+}
+
+.bell-ring-icon {
+  animation: bellSwing 0.9s ease-in-out 2;
+}
+
+.reminder-toast-title {
+  margin: 0 0 6px;
+  font-family: var(--font-body);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.reminder-toast-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.reminder-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .reminder-form {
+    grid-template-columns: 1fr;
+  }
+}
