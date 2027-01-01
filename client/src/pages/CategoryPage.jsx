@@ -113,6 +113,29 @@ export default function CategoryPage() {
     return () => window.removeEventListener('prepall:captured', onCaptured);
   }, [categoryId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Close open dropdown menus when clicking outside or pressing Escape.
+  useEffect(() => {
+    if (!openMenuId && !folderMenuOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (!e.target.closest?.('.more-menu-wrap')) {
+        setOpenMenuId(null);
+        setFolderMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setOpenMenuId(null);
+        setFolderMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuId, folderMenuOpen]);
+
   const setField = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const closeForm = () => {
@@ -478,7 +501,7 @@ export default function CategoryPage() {
       {pageError && <div className="alert" role="alert">{pageError}</div>}
       {notice && <div className="auth-notice" role="status">{notice}</div>}
 
-      <div className="toolbar-row">
+      <div className={`toolbar-row${folderMenuOpen ? ' menu-open' : ''}`}>
         <div className="search-box">
           <Search size={17} className="search-icon" />
           <input
@@ -547,7 +570,10 @@ export default function CategoryPage() {
             className="btn btn-ghost btn-sm icon-btn"
             aria-label="Folder tools"
             aria-expanded={folderMenuOpen}
-            onClick={() => setFolderMenuOpen((v) => !v)}
+            onClick={() => {
+              setOpenMenuId(null);
+              setFolderMenuOpen((v) => !v);
+            }}
           >
             <MoreHorizontal size={15} />
           </button>
@@ -687,7 +713,7 @@ export default function CategoryPage() {
             return (
               <div
                 key={r.id}
-                className={`${r.fileName ? 'resource-card has-file' : 'resource-card'}${r.pinned ? ' is-pinned' : ''}${mode === 'archived' ? ' is-archived' : ''}`}
+                className={`${r.fileName ? 'resource-card has-file' : 'resource-card'}${r.pinned ? ' is-pinned' : ''}${mode === 'archived' ? ' is-archived' : ''}${openMenuId === r.id ? ' menu-open' : ''}`}
                 style={{ '--i': i }}
               >
                 <div className="resource-card-header">
@@ -763,7 +789,10 @@ export default function CategoryPage() {
                       className="btn btn-ghost btn-sm icon-btn"
                       aria-label={`More actions for ${r.title}`}
                       aria-expanded={openMenuId === r.id}
-                      onClick={() => setOpenMenuId(openMenuId === r.id ? null : r.id)}
+                      onClick={() => {
+                        setFolderMenuOpen(false);
+                        setOpenMenuId(openMenuId === r.id ? null : r.id);
+                      }}
                     >
                       <MoreHorizontal size={15} />
                     </button>

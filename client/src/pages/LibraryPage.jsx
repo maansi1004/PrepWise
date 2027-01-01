@@ -68,6 +68,28 @@ export default function LibraryPage() {
     return () => window.removeEventListener('prepall:captured', onCaptured);
   }, []);
 
+  useEffect(() => {
+    if (!openMenuId && !toolsOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (!e.target.closest?.('.more-menu-wrap')) {
+        setOpenMenuId(null);
+        setToolsOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setOpenMenuId(null);
+        setToolsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuId, toolsOpen]);
+
   const selectFilter = (key) => {
     setTypeFilter(key);
     const next = new URLSearchParams(searchParams);
@@ -282,7 +304,7 @@ export default function LibraryPage() {
       {pageError && <div className="alert" role="alert">{pageError}</div>}
       {notice && <div className="auth-notice" role="status">{notice}</div>}
 
-      <div className="toolbar-row">
+      <div className={`toolbar-row${toolsOpen ? ' menu-open' : ''}`}>
         <div className="search-box">
           <Search size={17} className="search-icon" />
           <input
@@ -330,7 +352,10 @@ export default function LibraryPage() {
             className="btn btn-ghost btn-sm icon-btn"
             aria-label="Library tools"
             aria-expanded={toolsOpen}
-            onClick={() => setToolsOpen((v) => !v)}
+            onClick={() => {
+              setOpenMenuId(null);
+              setToolsOpen((v) => !v);
+            }}
           >
             <MoreHorizontal size={15} />
           </button>
@@ -431,7 +456,7 @@ export default function LibraryPage() {
             return (
               <div
                 key={r.id}
-                className={`${r.fileName ? 'resource-card has-file' : 'resource-card'}${r.pinned ? ' is-pinned' : ''}${st === 'archived' ? ' is-archived' : ''}`}
+                className={`${r.fileName ? 'resource-card has-file' : 'resource-card'}${r.pinned ? ' is-pinned' : ''}${st === 'archived' ? ' is-archived' : ''}${openMenuId === r.id ? ' menu-open' : ''}`}
                 style={{ '--i': i }}
               >
                 <div className="resource-card-header">
@@ -485,7 +510,10 @@ export default function LibraryPage() {
                       className="btn btn-ghost btn-sm icon-btn"
                       aria-label={`More actions for ${r.title}`}
                       aria-expanded={openMenuId === r.id}
-                      onClick={() => setOpenMenuId(openMenuId === r.id ? null : r.id)}
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setOpenMenuId(openMenuId === r.id ? null : r.id);
+                      }}
                     >
                       <MoreHorizontal size={15} />
                     </button>

@@ -491,6 +491,31 @@ describe('CategoryPage', () => {
     expect(await screen.findByText('Webpage summary of Dijkstra.')).toBeInTheDocument();
   });
 
+  it('elevates the active resource card with menu-open above sibling cards and closes on outside click or Escape', async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({ data: [note, pdf] });
+    renderAt(<CategoryPage />, { path, route });
+    await screen.findByText('Two pointers');
+
+    const firstMoreBtn = screen.getByRole('button', { name: 'More actions for Two pointers' });
+    const firstCard = firstMoreBtn.closest('.resource-card');
+    expect(firstCard).not.toHaveClass('menu-open');
+
+    await user.click(firstMoreBtn);
+    expect(firstCard).toHaveClass('menu-open');
+    expect(screen.getByRole('menu', { name: 'Actions for Two pointers' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(firstCard).not.toHaveClass('menu-open');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+    await user.click(firstMoreBtn);
+    expect(firstCard).toHaveClass('menu-open');
+    await user.click(document.body);
+    expect(firstCard).not.toHaveClass('menu-open');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
   it('marking a card Hard updates its stamp, folder marked count, and sidebar badge immediately', async () => {
     const user = userEvent.setup();
     const nowIso = new Date().toISOString();
