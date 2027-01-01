@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Layers, Search, Star, Link2, FileText, Image, StickyNote, FolderOpen,
-  FolderInput, Trash2, Download, Inbox, Tag, Bookmark,
+  FolderInput, Trash2, Download, Inbox, Bookmark, MoreHorizontal,
 } from 'lucide-react';
 import api from '../api/axios';
 import Shell from '../components/Shell';
@@ -34,10 +34,12 @@ export default function LibraryPage() {
   const [resources, setResources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState(initialFilter); // 'all' | 'pinned' | 'link' | 'file' | 'image' | 'note'
-  const [statusFilter, setStatusFilter] = useState(initialStatus); // 'all' | 'to_read' | 'reference' | 'pinned_ref' | 'study' | 'archived'
+  const [typeFilter, setTypeFilter] = useState(initialFilter);
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [activeTag, setActiveTag] = useState('');
   const [showClipperBar, setShowClipperBar] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState(null);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -114,7 +116,7 @@ export default function LibraryPage() {
     }
     return [...freq.entries()]
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 12)
+      .slice(0, 20)
       .map(([tag, count]) => ({ tag, count }));
   }, [resources]);
 
@@ -177,6 +179,7 @@ export default function LibraryPage() {
   };
 
   const openMovePanel = async (r) => {
+    setOpenMenuId(null);
     if (movingId === r.id) {
       setMovingId(null);
       return;
@@ -238,6 +241,7 @@ export default function LibraryPage() {
   };
 
   const handleDelete = async (r) => {
+    setOpenMenuId(null);
     if (!window.confirm(`Delete "${r.title}"?`)) return;
     try {
       await api.delete(`/categories/${r.categoryId}/resources/${r.id}`);
@@ -248,6 +252,7 @@ export default function LibraryPage() {
   };
 
   const handleExport = (format) => {
+    setToolsOpen(false);
     if (!filtered.length) return;
     const today = new Date().toISOString().slice(0, 10);
     if (format === 'md') {
@@ -266,11 +271,11 @@ export default function LibraryPage() {
   };
 
   return (
-    <Shell backTo="/dashboard" backLabel="Subjects" folio="Universal Library · All Resources">
+    <Shell backTo="/dashboard" backLabel="Spaces" folio="Universal Library · All Resources">
       <header className="page-header">
         <h1 className="page-title">All Resources</h1>
         <p className="page-subtitle">
-          Browse, pin, filter, and organize every saved link, document, image, snippet, and note across all your spaces — including your Quick Inbox.
+          Every link, document, image, snippet, and note across all your spaces in one calm, filterable view.
         </p>
       </header>
 
@@ -282,62 +287,92 @@ export default function LibraryPage() {
           <Search size={17} className="search-icon" />
           <input
             className="input"
-            placeholder="Filter across all folders by title, tag, URL, filename, or content..."
+            placeholder="Search by title, tag, URL, filename, or content..."
             aria-label="Filter all resources"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        {!loading && filtered.length > 0 && (
-          <>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm icon-btn"
-              onClick={() => handleExport('md')}
-            >
-              <Download size={13} /> Export .md
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm icon-btn"
-              onClick={() => handleExport('json')}
-            >
-              <Download size={13} /> .json
-            </button>
-          </>
-        )}
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm icon-btn"
-          aria-expanded={showClipperBar}
-          onClick={() => setShowClipperBar((v) => !v)}
+
+        <select
+          className="input compact-filter-select"
+          aria-label="Filter by workflow mode"
+          value={statusFilter}
+          onChange={(e) => selectStatusFilter(e.target.value)}
         >
-          <Bookmark size={13} /> Web Clipper
-        </button>
+          <option value="all">All Modes</option>
+          <option value="to_read">To Read ({counts.to_read})</option>
+          <option value="reference">Reference ({counts.reference})</option>
+          <option value="pinned_ref">★ Pinned Reference ({counts.pinned_ref})</option>
+          <option value="study">In Revise ({counts.study})</option>
+          <option value="archived">Archived ({counts.archived})</option>
+        </select>
+
+        {topTags.length > 0 && (
+          <select
+            className="input compact-filter-select"
+            aria-label="Filter by topic tag"
+            value={activeTag}
+            onChange={(e) => setActiveTag(e.target.value)}
+          >
+            <option value="">All Tags</option>
+            {topTags.map(({ tag, count }) => (
+              <option key={tag} value={tag}>
+                #{tag} ({count})
+              </option>
+            ))}
+          </select>
+        )}
+
+        <div className="more-menu-wrap">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm icon-btn"
+            aria-label="Library tools"
+            aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen((v) => !v)}
+          >
+            <MoreHorizontal size={15} />
+          </button>
+          {toolsOpen && (
+            <div className="more-popover" role="menu" aria-label="Library tools menu">
+              <button
+                type="button"
+                className="more-item"
+                role="menuitem"
+                onClick={() => {
+                  setToolsOpen(false);
+                  setShowClipperBar((v) => !v);
+                }}
+              >
+                <Bookmark size={14} /> {showClipperBar ? 'Hide Web Clipper' : '1-Click Web Clipper'}
+              </button>
+              {filtered.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className="more-item"
+                    role="menuitem"
+                    onClick={() => handleExport('md')}
+                  >
+                    <Download size={14} /> Export Markdown (.md)
+                  </button>
+                  <button
+                    type="button"
+                    className="more-item"
+                    role="menuitem"
+                    onClick={() => handleExport('json')}
+                  >
+                    <Download size={14} /> Export JSON (.json)
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {showClipperBar && <BookmarkletBar />}
-
-      <div className="library-filter-bar" role="group" aria-label="Filter by workflow status">
-        {[
-          ['all', 'All Modes'],
-          ['to_read', `To Read (${counts.to_read})`],
-          ['reference', `Reference (${counts.reference})`],
-          ['pinned_ref', `★ Pinned Reference (${counts.pinned_ref})`],
-          ['study', `In Revise (${counts.study})`],
-          ['archived', `Archived (${counts.archived})`],
-        ].map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            className={`marked-filter-chip${statusFilter === key ? ' active' : ''}`}
-            aria-pressed={statusFilter === key}
-            onClick={() => selectStatusFilter(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
 
       <div className="library-filter-bar" role="group" aria-label="Filter by resource type">
         {[
@@ -360,26 +395,6 @@ export default function LibraryPage() {
         ))}
       </div>
 
-      {topTags.length > 0 && (
-        <div className="library-tags-row" role="group" aria-label="Filter by topic tag">
-          <span className="meta library-tags-label"><Tag size={12} /> Tags:</span>
-          {topTags.map(({ tag, count }) => {
-            const selected = activeTag.toLowerCase() === tag.toLowerCase();
-            return (
-              <button
-                key={tag}
-                type="button"
-                className={`tag-filter-pill${selected ? ' active' : ''}`}
-                aria-pressed={selected}
-                onClick={() => setActiveTag(selected ? '' : tag)}
-              >
-                #{tag} <small>({count})</small>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {loading ? (
         <p className="loading-text">Loading...</p>
       ) : filtered.length === 0 ? (
@@ -393,7 +408,7 @@ export default function LibraryPage() {
           <span>
             {resources.length === 0
               ? 'Press Ctrl+K (or click Quick Capture in the sidebar) to drop your first link, note, snippet, or file.'
-              : 'Try clearing the active type, tag, or search filter.'}
+              : 'Try clearing the active type, mode, tag, or search filter.'}
           </span>
         </div>
       ) : (
@@ -424,11 +439,6 @@ export default function LibraryPage() {
                     <TypeIcon size={15} />
                   </span>
                   <span className="resource-title">{r.title}</span>
-                  {r.pinned && st !== 'reference' && (
-                    <span className="pin-pill">
-                      <Star size={11} className="pin-star-filled" /> Pinned
-                    </span>
-                  )}
                   {modeStamp && <span className={modeStamp[1]}>{modeStamp[0]}</span>}
                   {r.topic && (
                     <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
@@ -438,49 +448,69 @@ export default function LibraryPage() {
                   <Link to={`/categories/${r.categoryId}`} className="library-folder-pill">
                     <FolderOpen size={11} /> {folderPath}
                   </Link>
+                  <button
+                    type="button"
+                    className={`pin-icon-btn${r.pinned ? ' active' : ''}`}
+                    aria-label={r.pinned ? `Unpin ${r.title}` : `Pin ${r.title}`}
+                    title={r.pinned ? 'Unpin card' : 'Pin card'}
+                    onClick={() => handleTogglePin(r)}
+                  >
+                    <Star size={14} className={r.pinned ? 'pin-star-filled' : ''} />
+                  </button>
                 </div>
 
                 <ResourceBody r={r} />
 
-                <div className="action-row">
-                  <button
-                    type="button"
-                    className={`btn btn-ghost btn-sm icon-btn${r.pinned ? ' pin-btn-active' : ''}`}
-                    aria-label={r.pinned ? `Unpin ${r.title}` : `Pin ${r.title}`}
-                    onClick={() => handleTogglePin(r)}
-                  >
-                    <Star size={12} className={r.pinned ? 'pin-star-filled' : ''} />
-                    {r.pinned ? 'Unpin' : 'Pin'}
-                  </button>
-                  <select
-                    className={`status-mode-select mode-${st}`}
-                    aria-label={`Mode for ${r.title}`}
-                    value={st}
-                    onChange={(e) => handleStatusChange(r, e.target.value)}
-                  >
-                    <option value="study">In Revise</option>
-                    <option value="to_read">To Read</option>
-                    <option value="reference">Reference</option>
-                    <option value="archived">Archived</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm icon-btn"
-                    aria-expanded={movingId === r.id}
-                    onClick={() => openMovePanel(r)}
-                  >
-                    <FolderInput size={12} /> Move
-                  </button>
-                  <Link to={`/categories/${r.categoryId}`} className="btn btn-ghost btn-sm icon-btn">
-                    <FolderOpen size={12} /> Open folder
-                  </Link>
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm icon-btn"
-                    onClick={() => handleDelete(r)}
-                  >
-                    <Trash2 size={12} /> Delete
-                  </button>
+                <div className="action-row calm-action-row">
+                  <div className="calm-actions-left">
+                    <select
+                      className={`status-mode-select mode-${st}`}
+                      aria-label={`Mode for ${r.title}`}
+                      value={st}
+                      onChange={(e) => handleStatusChange(r, e.target.value)}
+                    >
+                      <option value="study">In Revise</option>
+                      <option value="to_read">To Read</option>
+                      <option value="reference">Reference</option>
+                      <option value="archived">Archived</option>
+                    </select>
+                    <Link to={`/categories/${r.categoryId}`} className="btn btn-ghost btn-sm icon-btn">
+                      <FolderOpen size={12} /> Open folder
+                    </Link>
+                  </div>
+
+                  <div className="more-menu-wrap">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm icon-btn"
+                      aria-label={`More actions for ${r.title}`}
+                      aria-expanded={openMenuId === r.id}
+                      onClick={() => setOpenMenuId(openMenuId === r.id ? null : r.id)}
+                    >
+                      <MoreHorizontal size={15} />
+                    </button>
+                    {openMenuId === r.id && (
+                      <div className="more-popover" role="menu" aria-label={`Actions for ${r.title}`}>
+                        <button
+                          type="button"
+                          className="more-item"
+                          role="menuitem"
+                          onClick={() => openMovePanel(r)}
+                        >
+                          <FolderInput size={13} /> Move to folder
+                        </button>
+                        <div className="more-divider" />
+                        <button
+                          type="button"
+                          className="more-item danger"
+                          role="menuitem"
+                          onClick={() => handleDelete(r)}
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {movingId === r.id && (

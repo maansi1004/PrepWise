@@ -4326,3 +4326,157 @@ button.marked-filter-chip:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   UX Declutter Pass: Grouped Sidebar, Compact Filters, Icon Pins & More Menus
+   ========================================================================== */
+
+.side-section-divider {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(246, 240, 226, 0.14);
+}
+
+.pin-icon-btn {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--ink-faint);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.pin-icon-btn:hover {
+  color: #d9820b;
+  background: #fff8df;
+  border-color: rgba(217, 130, 11, 0.35);
+}
+
+.pin-icon-btn.active {
+  color: #d9820b;
+  background: #fff6d1;
+  border-color: rgba(217, 130, 11, 0.45);
+}
+
+.calm-action-row {
+  justify-content: space-between;
+}
+
+.calm-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.compact-filter-select {
+  width: auto;
+  min-width: 142px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.more-menu-wrap {
+  position: relative;
+}
+
+.more-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 190px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: #fffdf8;
+  border: 1.5px solid var(--ink);
+  border-radius: 9px;
+  box-shadow:
+    2.5px 2.5px 0 rgba(31, 29, 26, 0.88),
+    0 12px 24px rgba(24, 16, 6, 0.18);
+  animation: slideDown 0.14s ease both;
+}
+
+.more-item {
+  width: 100%;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.more-item:hover:not(:disabled) {
+  text-decoration: none;
+  color: var(--blue-ink);
+  background: var(--blue-ink-soft);
+}
+
+.more-item.danger {
+  color: var(--red-ink);
+}
+
+.more-item.danger:hover:not(:disabled) {
+  color: var(--red-ink);
+  background: var(--red-ink-soft);
+}
+
+.more-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: rgba(156, 148, 136, 0.28);
+}
+
+/* Compact 7-day strip inside Daily To-Dos tab */
+.compact-week-bar {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-md);
+}
+
+.compact-week-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.week-strip.compact {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.tab-count-pill {
+  margin-left: 4px;
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  background: rgba(31, 29, 26, 0.08);
+  border-radius: 999px;
+}
+
+.library-filter-bar {
+  margin: -6px 0 18px;
+}

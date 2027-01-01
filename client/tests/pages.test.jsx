@@ -329,7 +329,8 @@ describe('CategoryPage', () => {
     renderAt(<CategoryPage />, { path, route });
     await screen.findByText('Two pointers');
 
-    await user.click(screen.getByRole('button', { name: /Edit/ }));
+    await user.click(screen.getByRole('button', { name: 'More actions for Two pointers' }));
+    await user.click(screen.getByRole('menuitem', { name: /Edit/ }));
     expect(screen.getByLabelText('Title')).toHaveValue('Two pointers');
     expect(screen.getByLabelText('Topic')).toHaveValue('arrays');
     expect(screen.queryByLabelText('File')).not.toBeInTheDocument();
@@ -350,7 +351,8 @@ describe('CategoryPage', () => {
     renderAt(<CategoryPage />, { path, route });
     await screen.findByText('Two pointers');
 
-    await user.click(screen.getByRole('button', { name: /Delete/ }));
+    await user.click(screen.getByRole('button', { name: 'More actions for Two pointers' }));
+    await user.click(screen.getByRole('menuitem', { name: /Delete/ }));
     expect(api.delete).toHaveBeenCalledWith('/categories/c1/resources/r1');
     await waitFor(() => expect(screen.queryByText('Two pointers')).not.toBeInTheDocument());
   });
@@ -452,7 +454,8 @@ describe('CategoryPage', () => {
     renderAt(<CategoryPage />, { path, route });
     await screen.findByText('Two pointers');
 
-    await user.click(screen.getByRole('button', { name: /Make flashcards/ }));
+    await user.click(screen.getByRole('button', { name: 'More actions for Two pointers' }));
+    await user.click(screen.getByRole('menuitem', { name: /Make flashcards/ }));
     expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/r1/flashcards', { count: 4 });
     expect(await screen.findByText('Q: When do two pointers work in O(n)?')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/Created 2 atomic Q&A flashcards/);
@@ -480,7 +483,8 @@ describe('CategoryPage', () => {
 
     renderAt(<CategoryPage />, { path, route });
     await screen.findByText('CP-Algorithms Dijkstra');
-    expect(screen.getByRole('button', { name: /Make flashcards/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'More actions for CP-Algorithms Dijkstra' }));
+    expect(screen.getByRole('menuitem', { name: /Make flashcards/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Get summary' }));
     expect(api.post).toHaveBeenCalledWith('/categories/c1/resources/r9/summarize');
@@ -732,6 +736,7 @@ describe('TasksPage', () => {
     });
 
     renderAt(<TasksPage />);
+    await user.click(await screen.findByRole('tab', { name: /Weekly Goals/ }));
     const weeklySection = await screen.findByRole('region', { name: 'Weekly Planner' });
     expect(await within(weeklySection).findByText('Organize cloud architecture bookmarks')).toBeInTheDocument();
     expect(within(weeklySection).getByText(/0 \/ 1 weekly goal achieved/)).toBeInTheDocument();
@@ -799,6 +804,7 @@ describe('TasksPage', () => {
     });
 
     renderAt(<TasksPage />);
+    await user.click(await screen.findByRole('tab', { name: /Reminders/ }));
     const remSection = await screen.findByRole('region', { name: 'Timed Reminders' });
     await user.click(within(remSection).getByRole('button', { name: '+3 hrs' }));
     await user.type(within(remSection).getByLabelText('Reminder text'), 'Submit backend assignment');
@@ -1252,7 +1258,7 @@ describe('Universal Resource Manager features', () => {
     expect(api.post).toHaveBeenCalledWith('/resources/r1/pin', { pinned: true });
     expect(await screen.findByText('Pinned')).toBeInTheDocument();
 
-    // Batch import tab URLs
+    // Batch import tab URLs (tucked inside Folder tools menu)
     api.post.mockResolvedValueOnce({
       data: {
         count: 2,
@@ -1262,7 +1268,8 @@ describe('Universal Resource Manager features', () => {
         ],
       },
     });
-    await user.click(screen.getByRole('button', { name: /Batch Import Links/ }));
+    await user.click(screen.getByRole('button', { name: 'Folder tools' }));
+    await user.click(screen.getByRole('menuitem', { name: /Batch Import Links/ }));
     await user.type(
       screen.getByLabelText('Batch URLs'),
       'https://developer.mozilla.org/fetch\nhttps://nodejs.org/streams',
@@ -1273,12 +1280,13 @@ describe('Universal Resource Manager features', () => {
     });
     expect(await screen.findByText('MDN Fetch')).toBeInTheDocument();
 
-    // Move card to another folder
+    // Move card to another folder (tucked inside card More menu)
     api.post.mockResolvedValueOnce({
       data: { ...card, categoryId: 'c2', category: { id: 'c2', name: 'Postgres', subject: { name: 'Backend' } } },
     });
     const pgCard = screen.getByText('Postgres Indexing Guide').closest('.resource-card');
-    await user.click(within(pgCard).getByRole('button', { name: /Move/ }));
+    await user.click(within(pgCard).getByRole('button', { name: 'More actions for Postgres Indexing Guide' }));
+    await user.click(within(pgCard).getByRole('menuitem', { name: /Move to folder/ }));
     await screen.findByRole('option', { name: 'Postgres' });
     await user.click(within(pgCard).getByRole('button', { name: 'Move Card' }));
     expect(api.post).toHaveBeenCalledWith('/resources/r1/move', { targetCategoryId: 'c2' });
@@ -1319,9 +1327,9 @@ describe('Universal Resource Manager features', () => {
     expect(screen.getByText('Cloudflare Workers Docs')).toBeInTheDocument();
     expect(screen.queryByText('SSH Tunnel Command')).not.toBeInTheDocument();
 
-    // Switch back to All, then filter by #Linux tag chip
+    // Switch back to All, then filter by #Linux tag dropdown
     await user.click(screen.getByRole('button', { name: /^All \(2\)/ }));
-    await user.click(screen.getByRole('button', { name: /#Linux/ }));
+    await user.selectOptions(screen.getByLabelText('Filter by topic tag'), 'Linux');
     expect(screen.getByText('SSH Tunnel Command')).toBeInTheDocument();
     expect(screen.queryByText('Cloudflare Workers Docs')).not.toBeInTheDocument();
 
@@ -1397,13 +1405,13 @@ describe('Universal Resource Manager features', () => {
     expect(screen.getByText('pinned reference')).toBeInTheDocument();
     expect(screen.getByText('to read')).toBeInTheDocument();
 
-    // Filter to ★ Pinned Reference
-    await user.click(screen.getByRole('button', { name: /★ Pinned Reference \(1\)/ }));
+    // Filter to ★ Pinned Reference via compact workflow mode dropdown
+    await user.selectOptions(screen.getByLabelText('Filter by workflow mode'), 'pinned_ref');
     expect(screen.getByText('Nginx Reverse Proxy Snippet')).toBeInTheDocument();
     expect(screen.queryByText('DynamoDB Paper')).not.toBeInTheDocument();
 
     // Filter to To Read and archive DynamoDB Paper after reading
-    await user.click(screen.getByRole('button', { name: /^To Read \(1\)/ }));
+    await user.selectOptions(screen.getByLabelText('Filter by workflow mode'), 'to_read');
     expect(screen.getByText('DynamoDB Paper')).toBeInTheDocument();
     api.post.mockResolvedValueOnce({ data: { id: 'read-1', status: 'archived' } });
     await user.selectOptions(screen.getByLabelText('Mode for DynamoDB Paper'), 'archived');

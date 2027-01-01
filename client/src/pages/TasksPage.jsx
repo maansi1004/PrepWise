@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Plus, Trash2, ListTodo, Flame, RefreshCw, FolderOpen, Target,
   ChevronLeft, ChevronRight, Pencil, X, Bell, BellRing, Clock,
@@ -42,6 +42,12 @@ const REMINDER_OFFSETS = [
 export default function TasksPage() {
   const { user } = useAuth();
   const userKey = user?.id || user?.email || 'guest';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialView = ['goals', 'reminders'].includes(searchParams.get('view'))
+    ? searchParams.get('view')
+    : 'todos';
+  const [view, setView] = useState(initialView);
+
   const today = todayLocalISO();
   const currentWeekStart = useMemo(() => startOfWeekISO(today), [today]);
 
@@ -116,12 +122,20 @@ export default function TasksPage() {
       .then(() => api.get(`/tasks/weekly-goals?weekStart=${weekStart}`))
       .then((res) => {
         if (!alive || !Array.isArray(res?.data)) return;
-        // Filter strictly to goal rows containing weekStart so generic task mocks don't collide.
         setWeeklyGoals(res.data.filter((g) => g && typeof g.weekStart === 'string'));
       })
       .catch(() => {});
     return () => { alive = false; };
   }, [weekStart]);
+
+  const switchView = (nextView) => {
+    setView(nextView);
+    setError('');
+    const next = new URLSearchParams(searchParams);
+    if (nextView === 'todos') next.delete('view');
+    else next.set('view', nextView);
+    setSearchParams(next, { replace: true });
+  };
 
   // ---------------- Weekly Goals Handlers
 
@@ -211,7 +225,9 @@ export default function TasksPage() {
         remindAt: parsed.toISOString(),
       });
       setReminders((prev) =>
-        [...prev, res.data].sort((a, b) => Number(a.completed) - Number(b.completed) || new Date(a.remindAt) - new Date(b.remindAt)),
+        [...prev, res.data].sort(
+          (a, b) => Number(a.completed) - Number(b.completed) || new Date(a.remindAt) - new Date(b.remindAt),
+        ),
       );
       upsertReminder(res.data, userKey);
       setReminderText('');
@@ -317,12 +333,13 @@ export default function TasksPage() {
   const weekDays = useMemo(() => buildWeekDays(weekStart), [weekStart]);
   const goalsDone = weeklyGoals.filter((g) => g.completed).length;
   const goalsPct = weeklyGoals.length ? Math.round((goalsDone / weeklyGoals.length) * 100) : 0;
+  const activeRemindersCount = reminders.filter((r) => !r.completed).length;
 
   const doneCount = tasks.filter((t) => t.completed).length;
   const pct = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
 
   return (
-    <Shell backTo="/dashboard" backLabel="Subjects" folio="Weekly & Daily Planner">
+    <Shell backTo="/dashboard" backLabel="Spaces" folio="Planner · Tasks & Reminders">
       <header className="page-header">
         <h1 className="page-title">Tasks</h1>
         <p className="page-subtitle">
@@ -330,438 +347,523 @@ export default function TasksPage() {
         </p>
       </header>
 
-      {tasks.length > 0 && (
-        <div className="progress-wrap" aria-hidden="true">
-          <div className="progress">
-            <div className="progress-fill" style={{ width: `${pct}%` }} />
-          </div>
-          <span className="progress-label">{pct}% complete</span>
+      <div className="prep-controls">
+        <div className="segmented" role="tablist" aria-label="Planner section">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'todos'}
+            className={view === 'todos' ? 'active' : ''}
+            onClick={() => switchView('todos')}
+          >
+            <ListTodo size={15} /> Daily To-Dos
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'goals'}
+            className={view === 'goals' ? 'active' : ''}
+            onClick={() => switchView('goals')}
+          >
+            <Target size={15} /> Weekly Goals
+            {weeklyGoals.length > 0 && (
+              <span className="tab-count-pill">{goalsDone}/{weeklyGoals.length}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'reminders'}
+            className={view === 'reminders' ? 'active' : ''}
+            onClick={() => switchView('reminders')}
+          >
+            <BellRing size={15} /> Reminders
+            {activeRemindersCount > 0 && (
+              <span className="tab-due-dot">{activeRemindersCount}</span>
+            )}
+          </button>
         </div>
-      )}
+      </div>
 
       {error && <div className="alert" role="alert">{error}</div>}
 
       {/* ===================================================================
-          WEEKLY PLANNER & WEEKLY GOALS BOARD
+          TAB 1: DAILY TO-DOS & MARKED FOR REVISION (DEFAULT, CLEAN & FOCUSED)
          =================================================================== */}
-      <section className="weekly-planner-card" aria-label="Weekly Planner">
-        <div className="weekly-planner-top">
-          <div className="weekly-planner-title-wrap">
-            <div className="weekly-planner-heading">
-              <Target size={20} />
-              <span>Weekly Goals</span>
-            </div>
-            <span className="weekly-range-badge">
-              Week of {formatWeekRange(weekStart)}
-            </span>
-            {weekStart === currentWeekStart && <span className="today-pill">This Week</span>}
-          </div>
-
-          <div className="weekly-nav-btns">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm icon-btn"
-              aria-label="Previous week"
-              onClick={() => changeWeek(-7)}
-            >
-              <ChevronLeft size={14} /> Prev
-            </button>
-            {weekStart !== currentWeekStart && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setWeekStart(currentWeekStart)}
-              >
-                This Week
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm icon-btn"
-              aria-label="Next week"
-              onClick={() => changeWeek(7)}
-            >
-              Next <ChevronRight size={14} />
-            </button>
-          </div>
-        </div>
-
-        {weeklyGoals.length > 0 && (
-          <div className="weekly-goals-progress" aria-label="Weekly goals progress">
-            <div className="weekly-goals-bar">
-              <div className="weekly-goals-fill" style={{ width: `${goalsPct}%` }} />
-            </div>
-            <span className="meta">
-              {goalsDone} / {weeklyGoals.length} weekly goal{weeklyGoals.length === 1 ? '' : 's'} achieved
-            </span>
-          </div>
-        )}
-
-        <form onSubmit={handleAddGoal} className="weekly-goal-form">
-          <input
-            className="input"
-            placeholder="Write a goal for this week (e.g. Ship side-project MVP, master graph algorithms, organize research docs)..."
-            aria-label="Weekly goal"
-            value={goalTitle}
-            onChange={(e) => setGoalTitle(e.target.value)}
-          />
-          <button className="btn btn-primary btn-sm icon-btn" type="submit">
-            <Plus size={15} /> Add Goal
-          </button>
-        </form>
-
-        {weeklyGoals.length === 0 ? (
-          <p className="weekly-empty-hint">
-            No goals set for this week yet — write 1–3 clear priorities above to anchor your week.
-          </p>
-        ) : (
-          <div className="task-list weekly-goal-list">
-            {weeklyGoals.map((g) => (
-              <div key={g.id} className="task-row weekly-goal-row">
-                <input
-                  type="checkbox"
-                  aria-label={`Mark weekly goal "${g.title}" done`}
-                  checked={Boolean(g.completed)}
-                  onChange={() => handleToggleGoal(g.id)}
-                />
-                {editingGoalId === g.id ? (
-                  <div className="weekly-goal-edit">
-                    <input
-                      className="input"
-                      aria-label="Edit weekly goal"
-                      value={editingGoalText}
-                      onChange={(e) => setEditingGoalText(e.target.value)}
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => handleSaveGoalEdit(g.id)}
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setEditingGoalId(null)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <span className={g.completed ? 'task-title done' : 'task-title'}>
-                      {g.title}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      aria-label={`Edit weekly goal "${g.title}"`}
-                      onClick={() => {
-                        setEditingGoalId(g.id);
-                        setEditingGoalText(g.title);
-                      }}
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      aria-label={`Delete weekly goal "${g.title}"`}
-                      onClick={() => handleDeleteGoal(g.id)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </>
-                )}
+      {view === 'todos' && (
+        <>
+          {tasks.length > 0 && (
+            <div className="progress-wrap" aria-hidden="true">
+              <div className="progress">
+                <div className="progress-fill" style={{ width: `${pct}%` }} />
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* 7-Day Visual Week Strip */}
-        <div className="week-strip" role="group" aria-label="7-day week overview">
-          {weekDays.map((d) => {
-            const dayTasks = grouped[d.iso] || [];
-            const dayDone = dayTasks.filter((t) => t.completed).length;
-            const isToday = d.iso === today;
-            const isSelected = selectedDay === d.iso;
-            return (
-              <button
-                key={d.iso}
-                type="button"
-                className={`week-day-tile${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`}
-                aria-pressed={isSelected}
-                onClick={() => handlePickWeekDay(d.iso)}
-              >
-                <span className="week-day-name">{d.shortDay}</span>
-                <span className="week-day-num">{d.dayNum}</span>
-                <span className="week-day-count">
-                  {dayTasks.length > 0 ? `${dayDone}/${dayTasks.length}` : '·'}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* ===================================================================
-          TIMED REMINDERS SECTION (POPS ALERT AT SCHEDULED TIME)
-         =================================================================== */}
-      <section className="reminders-card" aria-label="Timed Reminders">
-        <div className="reminders-top">
-          <div className="reminders-heading-wrap">
-            <div className="weekly-planner-heading">
-              <BellRing size={20} />
-              <span>Timed Reminders</span>
+              <span className="progress-label">{pct}% complete</span>
             </div>
-            {reminders.filter((r) => !r.completed).length > 0 && (
-              <span className="section-count">
-                {reminders.filter((r) => !r.completed).length} active
-              </span>
-            )}
-          </div>
-
-          {notifPerm === 'default' && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm icon-btn"
-              onClick={handleEnableBrowserAlerts}
-            >
-              <Bell size={13} /> Enable Desktop Alerts
-            </button>
           )}
-        </div>
 
-        <p className="reminders-subtitle">
-          Schedule anything you want to be reminded of in a few hours or days — PrepAll pops an alert right on your screen when the time arrives.
-        </p>
-
-        <form onSubmit={handleCreateReminder} className="reminder-form">
-          <input
-            className="input"
-            placeholder="Remind me to... (e.g. Submit OA, revise graphs in 3 hrs, follow up tomorrow)"
-            aria-label="Reminder text"
-            value={reminderText}
-            onChange={(e) => setReminderText(e.target.value)}
-          />
-          <input
-            className="input"
-            type="datetime-local"
-            aria-label="Reminder date and time"
-            value={remindAtInput}
-            onChange={(e) => setRemindAtInput(e.target.value)}
-          />
-          <button className="btn btn-primary btn-sm icon-btn" type="submit">
-            <Bell size={14} /> Set Reminder
-          </button>
-        </form>
-
-        <div className="reminder-quick-chips" role="group" aria-label="Quick reminder time offsets">
-          <span className="meta">Quick set:</span>
-          {REMINDER_OFFSETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              className="preset-chip"
-              onClick={() => applyReminderOffset(preset.minutes)}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-
-        {reminders.length > 0 && (
-          <div className="task-list reminders-list">
-            {reminders.map((r) => {
-              const rel = formatReminderRelative(r.remindAt);
-              const isDue = !r.completed && rel === 'Due now';
-              return (
-                <div key={r.id} className="task-row reminder-row">
-                  <input
-                    type="checkbox"
-                    aria-label={`Complete reminder "${r.title}"`}
-                    checked={Boolean(r.completed)}
-                    onChange={() => handleToggleReminder(r)}
-                  />
-                  <div className="reminder-row-main">
-                    <span className={r.completed ? 'task-title done' : 'task-title'}>
-                      {r.title}
-                    </span>
-                    <span className="meta reminder-row-time">
-                      <Clock size={11} /> {formatReminderDateTime(r.remindAt)}
-                    </span>
-                  </div>
-                  {!r.completed && (
-                    <span className={isDue ? 'review-stamp due' : 'review-stamp to-read'}>
-                      {rel}
-                    </span>
-                  )}
-                  {!r.completed && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      aria-label={`Snooze reminder "${r.title}" 1 hour`}
-                      onClick={() => handleSnoozeReminderRow(r, 60)}
-                    >
-                      +1h
-                    </button>
-                  )}
+          {/* Compact 7-day date strip */}
+          <div className="compact-week-bar">
+            <div className="compact-week-head">
+              <span className="meta">
+                <strong>{formatWeekRange(weekStart)}</strong>
+              </span>
+              <div className="weekly-nav-btns">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-label="Previous week"
+                  onClick={() => changeWeek(-7)}
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                {weekStart !== currentWeekStart && (
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    aria-label={`Delete reminder "${r.title}"`}
-                    onClick={() => handleDeleteReminder(r.id)}
+                    onClick={() => setWeekStart(currentWeekStart)}
                   >
-                    <Trash2 size={14} />
+                    Today
                   </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      <form onSubmit={handleCreate} className="form-card task-form">
-        <input
-          className="input"
-          placeholder="Add a daily to-do (tip: click any day above to pick its date)..."
-          aria-label="Task title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <input
-          className="input"
-          type="date"
-          aria-label="Task date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-        />
-        <button className="btn btn-primary icon-btn" type="submit">
-          <Plus size={16} /> Add Task
-        </button>
-      </form>
-
-      {selectedDay && (
-        <div className="day-filter-banner">
-          <span>Filtering daily to-dos for <strong>{formatDay(selectedDay)}</strong></span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm icon-btn"
-            onClick={() => setSelectedDay('')}
-          >
-            <X size={13} /> Show all days
-          </button>
-        </div>
-      )}
-
-      {!loading && revisionItems.length > 0 && (
-        <section className="revision-todo-section" aria-label="Marked for Revision">
-          <div className="revision-todo-header">
-            <div className="revision-todo-heading">
-              <Flame size={20} />
-              <span>Marked for Revision</span>
-              <span className="section-count">{revisionItems.length}</span>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  aria-label="Next week"
+                  onClick={() => changeWeek(7)}
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
             </div>
-            <Link to="/revision" className="btn btn-ghost btn-sm icon-btn">
-              <RefreshCw size={13} /> Open Revise Deck
-            </Link>
-          </div>
-          <p className="revision-todo-caption">
-            Cards rated Hard / Again or due for review. Check off a card once you&apos;ve revised it.
-          </p>
-          <div className="task-list">
-            {revisionItems.map((r) => {
-              const label = reviewLabel(r);
-              const path = r.category?.subject?.name && r.category?.name
-                ? `${r.category.subject.name} → ${r.category.name}`
-                : null;
-              return (
-                <div key={r.id} className="task-row revision-todo-row">
-                  <input
-                    type="checkbox"
-                    aria-label={`Mark "${r.title}" revised`}
-                    checked={false}
-                    disabled={completingId === r.id}
-                    onChange={() => handleCompleteRevision(r)}
-                  />
-                  <div className="revision-todo-main">
-                    <div className="revision-todo-title-row">
-                      <span className="task-title">{r.title}</span>
-                      {r.topic && (
-                        <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
-                          {r.topic}
-                        </span>
-                      )}
-                      <span className={isMarkedForReview(r) ? 'review-stamp marked' : 'review-stamp due'}>
-                        {label}
-                      </span>
-                    </div>
-                    {path && <span className="meta">{path}</span>}
-                  </div>
-                  <Link
-                    to={`/categories/${r.categoryId}`}
-                    className="btn btn-ghost btn-sm icon-btn revision-open-link"
-                    aria-label={`Open "${r.title}" in folder`}
+            <div className="week-strip compact" role="group" aria-label="7-day week overview">
+              {weekDays.map((d) => {
+                const dayTasks = grouped[d.iso] || [];
+                const dayDone = dayTasks.filter((t) => t.completed).length;
+                const isToday = d.iso === today;
+                const isSelected = selectedDay === d.iso;
+                return (
+                  <button
+                    key={d.iso}
+                    type="button"
+                    className={`week-day-tile${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`}
+                    aria-pressed={isSelected}
+                    onClick={() => handlePickWeekDay(d.iso)}
                   >
-                    <FolderOpen size={14} /> Open
-                  </Link>
-                </div>
-              );
-            })}
+                    <span className="week-day-name">{d.shortDay}</span>
+                    <span className="week-day-num">{d.dayNum}</span>
+                    <span className="week-day-count">
+                      {dayTasks.length > 0 ? `${dayDone}/${dayTasks.length}` : '·'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </section>
+
+          <form onSubmit={handleCreate} className="form-card task-form">
+            <input
+              className="input"
+              placeholder="Add a daily to-do (tip: click any day above to pick its date)..."
+              aria-label="Task title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+            <input
+              className="input"
+              type="date"
+              aria-label="Task date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+            <button className="btn btn-primary icon-btn" type="submit">
+              <Plus size={16} /> Add Task
+            </button>
+          </form>
+
+          {selectedDay && (
+            <div className="day-filter-banner">
+              <span>Filtering daily to-dos for <strong>{formatDay(selectedDay)}</strong></span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm icon-btn"
+                onClick={() => setSelectedDay('')}
+              >
+                <X size={13} /> Show all days
+              </button>
+            </div>
+          )}
+
+          {!loading && revisionItems.length > 0 && (
+            <section className="revision-todo-section" aria-label="Marked for Revision">
+              <div className="revision-todo-header">
+                <div className="revision-todo-heading">
+                  <Flame size={20} />
+                  <span>Marked for Revision</span>
+                  <span className="section-count">{revisionItems.length}</span>
+                </div>
+                <Link to="/revision" className="btn btn-ghost btn-sm icon-btn">
+                  <RefreshCw size={13} /> Open Revise Deck
+                </Link>
+              </div>
+              <p className="revision-todo-caption">
+                Cards rated Hard / Again or due for review. Check off a card once you&apos;ve revised it.
+              </p>
+              <div className="task-list">
+                {revisionItems.map((r) => {
+                  const label = reviewLabel(r);
+                  const path = r.category?.subject?.name && r.category?.name
+                    ? `${r.category.subject.name} → ${r.category.name}`
+                    : null;
+                  return (
+                    <div key={r.id} className="task-row revision-todo-row">
+                      <input
+                        type="checkbox"
+                        aria-label={`Mark "${r.title}" revised`}
+                        checked={false}
+                        disabled={completingId === r.id}
+                        onChange={() => handleCompleteRevision(r)}
+                      />
+                      <div className="revision-todo-main">
+                        <div className="revision-todo-title-row">
+                          <span className="task-title">{r.title}</span>
+                          {r.topic && (
+                            <span className="badge" style={{ '--hl': highlightFor(r.topic) }}>
+                              {r.topic}
+                            </span>
+                          )}
+                          <span className={isMarkedForReview(r) ? 'review-stamp marked' : 'review-stamp due'}>
+                            {label}
+                          </span>
+                        </div>
+                        {path && <span className="meta">{path}</span>}
+                      </div>
+                      <Link
+                        to={`/categories/${r.categoryId}`}
+                        className="btn btn-ghost btn-sm icon-btn revision-open-link"
+                        aria-label={`Open "${r.title}" in folder`}
+                      >
+                        <FolderOpen size={14} /> Open
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {loading ? (
+            <p className="loading-text">Loading...</p>
+          ) : allDays.length === 0 ? (
+            <div className="empty-state">
+              <span className="empty-state-icon" aria-hidden="true">
+                <ListTodo size={26} strokeWidth={1.8} />
+              </span>
+              <span className="empty-state-title">Nothing planned</span>
+              <span>No tasks yet — schedule your next study milestone above.</span>
+            </div>
+          ) : visibleDays.length === 0 ? (
+            <div className="empty-state">
+              <span className="empty-state-icon" aria-hidden="true">
+                <ListTodo size={26} strokeWidth={1.8} />
+              </span>
+              <span className="empty-state-title">Nothing scheduled on {formatDay(selectedDay)}</span>
+              <span>Use the Add Task bar above to drop a task onto this day, or click Show all days.</span>
+            </div>
+          ) : (
+            visibleDays.map((day, i) => (
+              <section key={day} className="day-section" style={{ '--i': i }}>
+                <p className="day-heading">
+                  {formatDay(day)}
+                  {day === today && <span className="today-pill">Today</span>}
+                </p>
+                <div className="task-list">
+                  {grouped[day].map((t) => (
+                    <div key={t.id} className="task-row">
+                      <input
+                        type="checkbox"
+                        aria-label={`Mark "${t.title}" done`}
+                        checked={t.completed}
+                        onChange={() => handleToggle(t.id)}
+                      />
+                      <span className={t.completed ? 'task-title done' : 'task-title'}>
+                        {t.title}
+                      </span>
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        aria-label={`Delete "${t.title}"`}
+                        onClick={() => handleDelete(t.id)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </>
       )}
 
-      {loading ? (
-        <p className="loading-text">Loading...</p>
-      ) : allDays.length === 0 ? (
-        <div className="empty-state">
-          <span className="empty-state-icon" aria-hidden="true">
-            <ListTodo size={26} strokeWidth={1.8} />
-          </span>
-          <span className="empty-state-title">Nothing planned</span>
-          <span>No tasks yet — schedule your next study milestone above.</span>
-        </div>
-      ) : visibleDays.length === 0 ? (
-        <div className="empty-state">
-          <span className="empty-state-icon" aria-hidden="true">
-            <ListTodo size={26} strokeWidth={1.8} />
-          </span>
-          <span className="empty-state-title">Nothing scheduled on {formatDay(selectedDay)}</span>
-          <span>Use the Add Task bar above to drop a task onto this day, or click Show all days.</span>
-        </div>
-      ) : (
-        visibleDays.map((day, i) => (
-          <section key={day} className="day-section" style={{ '--i': i }}>
-            <p className="day-heading">
-              {formatDay(day)}
-              {day === today && <span className="today-pill">Today</span>}
+      {/* ===================================================================
+          TAB 2: WEEKLY GOALS FOCUS BOARD
+         =================================================================== */}
+      {view === 'goals' && (
+        <section className="weekly-planner-card" aria-label="Weekly Planner">
+          <div className="weekly-planner-top">
+            <div className="weekly-planner-title-wrap">
+              <div className="weekly-planner-heading">
+                <Target size={20} />
+                <span>Weekly Goals</span>
+              </div>
+              <span className="weekly-range-badge">
+                Week of {formatWeekRange(weekStart)}
+              </span>
+              {weekStart === currentWeekStart && <span className="today-pill">This Week</span>}
+            </div>
+
+            <div className="weekly-nav-btns">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm icon-btn"
+                aria-label="Previous week"
+                onClick={() => changeWeek(-7)}
+              >
+                <ChevronLeft size={14} /> Prev
+              </button>
+              {weekStart !== currentWeekStart && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setWeekStart(currentWeekStart)}
+                >
+                  This Week
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm icon-btn"
+                aria-label="Next week"
+                onClick={() => changeWeek(7)}
+              >
+                Next <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+
+          {weeklyGoals.length > 0 && (
+            <div className="weekly-goals-progress" aria-label="Weekly goals progress">
+              <div className="weekly-goals-bar">
+                <div className="weekly-goals-fill" style={{ width: `${goalsPct}%` }} />
+              </div>
+              <span className="meta">
+                {goalsDone} / {weeklyGoals.length} weekly goal{weeklyGoals.length === 1 ? '' : 's'} achieved
+              </span>
+            </div>
+          )}
+
+          <form onSubmit={handleAddGoal} className="weekly-goal-form">
+            <input
+              className="input"
+              placeholder="Write a focus goal for this week (e.g. Ship side-project MVP, finish system design module)..."
+              aria-label="Weekly goal"
+              value={goalTitle}
+              onChange={(e) => setGoalTitle(e.target.value)}
+            />
+            <button className="btn btn-primary btn-sm icon-btn" type="submit">
+              <Plus size={15} /> Add Goal
+            </button>
+          </form>
+
+          {weeklyGoals.length === 0 ? (
+            <p className="weekly-empty-hint">
+              No goals set for this week yet — write 1–3 clear outcomes above to anchor your week.
             </p>
-            <div className="task-list">
-              {grouped[day].map((t) => (
-                <div key={t.id} className="task-row">
+          ) : (
+            <div className="task-list weekly-goal-list">
+              {weeklyGoals.map((g) => (
+                <div key={g.id} className="task-row weekly-goal-row">
                   <input
                     type="checkbox"
-                    aria-label={`Mark "${t.title}" done`}
-                    checked={t.completed}
-                    onChange={() => handleToggle(t.id)}
+                    aria-label={`Mark weekly goal "${g.title}" done`}
+                    checked={Boolean(g.completed)}
+                    onChange={() => handleToggleGoal(g.id)}
                   />
-                  <span className={t.completed ? 'task-title done' : 'task-title'}>
-                    {t.title}
-                  </span>
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    aria-label={`Delete "${t.title}"`}
-                    onClick={() => handleDelete(t.id)}
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  {editingGoalId === g.id ? (
+                    <div className="weekly-goal-edit">
+                      <input
+                        className="input"
+                        aria-label="Edit weekly goal"
+                        value={editingGoalText}
+                        onChange={(e) => setEditingGoalText(e.target.value)}
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleSaveGoalEdit(g.id)}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setEditingGoalId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <span className={g.completed ? 'task-title done' : 'task-title'}>
+                        {g.title}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        aria-label={`Edit weekly goal "${g.title}"`}
+                        onClick={() => {
+                          setEditingGoalId(g.id);
+                          setEditingGoalText(g.title);
+                        }}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        aria-label={`Delete weekly goal "${g.title}"`}
+                        onClick={() => handleDeleteGoal(g.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </>
+                  )}
                 </div>
               ))}
             </div>
-          </section>
-        ))
+          )}
+        </section>
+      )}
+
+      {/* ===================================================================
+          TAB 3: TIMED REMINDERS (POPS GLOBAL ALERT AT SCHEDULED TIME)
+         =================================================================== */}
+      {view === 'reminders' && (
+        <section className="reminders-card" aria-label="Timed Reminders">
+          <div className="reminders-top">
+            <div className="reminders-heading-wrap">
+              <div className="weekly-planner-heading">
+                <BellRing size={20} />
+                <span>Timed Reminders</span>
+              </div>
+              {activeRemindersCount > 0 && (
+                <span className="section-count">{activeRemindersCount} active</span>
+              )}
+            </div>
+
+            {notifPerm === 'default' && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm icon-btn"
+                onClick={handleEnableBrowserAlerts}
+              >
+                <Bell size={13} /> Enable Desktop Alerts
+              </button>
+            )}
+          </div>
+
+          <p className="reminders-subtitle">
+            Schedule anything you want to be reminded of in a few hours or days — PrepAll pops an alert right on your screen when the time arrives.
+          </p>
+
+          <form onSubmit={handleCreateReminder} className="reminder-form">
+            <input
+              className="input"
+              placeholder="Remind me to... (e.g. Submit OA, revise graphs in 3 hrs, follow up tomorrow)"
+              aria-label="Reminder text"
+              value={reminderText}
+              onChange={(e) => setReminderText(e.target.value)}
+            />
+            <input
+              className="input"
+              type="datetime-local"
+              aria-label="Reminder date and time"
+              value={remindAtInput}
+              onChange={(e) => setRemindAtInput(e.target.value)}
+            />
+            <button className="btn btn-primary btn-sm icon-btn" type="submit">
+              <Bell size={14} /> Set Reminder
+            </button>
+          </form>
+
+          <div className="reminder-quick-chips" role="group" aria-label="Quick reminder time offsets">
+            <span className="meta">Quick set:</span>
+            {REMINDER_OFFSETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="preset-chip"
+                onClick={() => applyReminderOffset(preset.minutes)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          {reminders.length === 0 ? (
+            <p className="weekly-empty-hint" style={{ marginTop: 12 }}>
+              No active reminders — pick a quick offset above (+1 hr, +3 hrs, +1 day) to schedule one.
+            </p>
+          ) : (
+            <div className="task-list reminders-list">
+              {reminders.map((r) => {
+                const rel = formatReminderRelative(r.remindAt);
+                const isDue = !r.completed && rel === 'Due now';
+                return (
+                  <div key={r.id} className="task-row reminder-row">
+                    <input
+                      type="checkbox"
+                      aria-label={`Complete reminder "${r.title}"`}
+                      checked={Boolean(r.completed)}
+                      onChange={() => handleToggleReminder(r)}
+                    />
+                    <div className="reminder-row-main">
+                      <span className={r.completed ? 'task-title done' : 'task-title'}>
+                        {r.title}
+                      </span>
+                      <span className="meta reminder-row-time">
+                        <Clock size={11} /> {formatReminderDateTime(r.remindAt)}
+                      </span>
+                    </div>
+                    {!r.completed && (
+                      <span className={isDue ? 'review-stamp due' : 'review-stamp to-read'}>
+                        {rel}
+                      </span>
+                    )}
+                    {!r.completed && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        aria-label={`Snooze reminder "${r.title}" 1 hour`}
+                        onClick={() => handleSnoozeReminderRow(r, 60)}
+                      >
+                        +1h
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      aria-label={`Delete reminder "${r.title}"`}
+                      onClick={() => handleDeleteReminder(r.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
     </Shell>
   );

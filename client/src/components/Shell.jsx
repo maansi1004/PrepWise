@@ -57,32 +57,34 @@ export default function Shell({ children, backTo, backLabel, folio = 'Study Desk
           <kbd className="quick-capture-kbd">Ctrl+K</kbd>
         </button>
 
-        <span className="side-section-label">Workspace</span>
+        <span className="side-section-label">Library</span>
         <nav className="side-nav" aria-label="Main">
           <NavLink to="/dashboard" className="side-link">
             <LayoutDashboard size={17} />
-            <span>Notebook</span>
+            <span>Home &amp; Spaces</span>
           </NavLink>
           <NavLink to="/library" className="side-link">
             <Layers size={17} />
             <span>All Resources</span>
+          </NavLink>
+
+          <span className="side-section-label side-section-divider">Plan &amp; Practice</span>
+          <NavLink to="/tasks" className="side-link">
+            <ListTodo size={17} />
+            <span>Tasks</span>
           </NavLink>
           <NavLink to="/revision" className="side-link">
             <RefreshCw size={17} />
             <span>Revise</span>
             {markedCount > 0 && <span className="side-badge">{markedCount}</span>}
           </NavLink>
-          <NavLink to="/prep" className="side-link">
-            <Brain size={17} />
-            <span>Interview Prep</span>
-          </NavLink>
           <NavLink to="/coding" className="side-link">
             <Code2 size={17} />
             <span>Coding</span>
           </NavLink>
-          <NavLink to="/tasks" className="side-link">
-            <ListTodo size={17} />
-            <span>Tasks</span>
+          <NavLink to="/prep" className="side-link">
+            <Brain size={17} />
+            <span>Interview Prep</span>
           </NavLink>
         </nav>
 
