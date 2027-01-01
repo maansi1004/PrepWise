@@ -14,7 +14,7 @@ An editorial **"Field Notebook & Knowledge Desk"** workspace for managing scatte
 | **Database & Vector Search** | PostgreSQL + **`pgvector`** (`vector(768)` cosine distance `<=>`), Prisma 6 ORM |
 | **File Storage** | Supabase Storage (**Private** bucket served strictly via short-lived 1-hour signed URLs) |
 | **AI & Multimodal** | Google Gemini API (`@google/genai` — text/vision summarization, OCR, 768-dim embeddings, RAG Q&A, mock interview generation & grading) |
-| **Testing** | Vitest, Supertest, React Testing Library, JSDOM (190+ unit, API, security, migration, route-contract & UI tests) |
+| **Testing** | Vitest, Supertest, React Testing Library, JSDOM (227+ unit, API, security, migration, route-contract & UI tests) |
 
 ---
 
@@ -171,31 +171,66 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/prepall_test npm
 
 ---
 
+## Live Production Deployment
+
+PrepAll ships with ready-to-deploy configs for **Render** (`render.yaml`), **Vercel** (`client/vercel.json`), and **Netlify / Cloudflare Pages** (`client/public/_redirects`).
+
+### 1. Deploy the Backend API (`Render` or `Railway`)
+1. Push `prepall/` to GitHub and create a new **Web Service** (or Render **Blueprint** using `render.yaml`) with **Root Directory** set to `server`.
+2. **Build Command**:
+   ```bash
+   npm install --include=dev && npx prisma generate && npx prisma migrate deploy
+   ```
+3. **Start Command**: `npm start` · **Health Check Path**: `/api/health`
+4. Set environment variables:
+   - `TRUST_PROXY=1`
+   - `CLIENT_ORIGIN=https://<your-frontend-domain>`
+   - `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET=resources`
+   - `GEMINI_API_KEY`, `AI_DAILY_LIMIT_PER_USER=200`, `AI_DAILY_LIMIT_GLOBAL=1000`
+
+### 2. Deploy the Frontend (`Vercel` or `Netlify`)
+1. Import the repo with **Root Directory** set to `client` (Framework Preset: **Vite**, Build Command: `npm run build`, Output Directory: `dist`).
+2. `client/vercel.json` and `client/public/_redirects` automatically rewrite SPA deep links (`/library`, `/coding`, `/capture`, `/share/:token`) to `/index.html`.
+3. Set environment variables:
+   - `VITE_API_URL=https://<your-backend-domain>/api`
+   - `VITE_SUPABASE_URL=https://YOUR_REF.supabase.co`
+   - `VITE_SUPABASE_ANON_KEY=your_anon_public_key`
+
+### 3. Configure Supabase Auth URLs
+- In **Supabase → Authentication → URL Configuration**, set **Site URL** to `https://<your-frontend-domain>` and add `https://<your-frontend-domain>/**` under **Redirect URLs** so email confirmation links land directly in your live app.
+
+---
+
 ## API Reference
 
-All endpoints except `GET /api/health` require `Authorization: Bearer <supabase_access_token>`.
+All endpoints except `GET /api/health` and `GET /api/public/shares/:token` require `Authorization: Bearer <supabase_access_token>`.
 
 | Method & Path | Description |
 |---|---|
 | `GET /api/health` · `GET /api/me` | Health check · Verified current user |
-| `GET / POST /api/subjects` | List · Create subject |
-| `PATCH / DELETE /api/subjects/:id` | Rename · Delete subject (+ cascade delete all nested files) |
-| `GET / POST /api/subjects/:subjectId/categories` | List · Create category folder |
-| `PATCH / DELETE /api/subjects/:subjectId/categories/:id` | Rename · Delete category (+ stored files) |
-| `GET / POST /api/categories/:categoryId/resources` | List · Create resource (JSON or `multipart/form-data` with `file` + auto AI enrichment) |
+| `GET / POST /api/subjects` · `PATCH / DELETE /api/subjects/:id` | Subject Spaces CRUD (+ cascade delete all nested files) |
+| `GET / POST /api/subjects/:subjectId/categories` · `PATCH / DELETE .../:id` | Category Folders CRUD (+ cascade delete stored files) |
+| `GET / POST / DELETE /api/categories/:categoryId/share` | Inspect, create, or revoke a public read-only folder share link |
+| `GET /api/public/shares/:token` · `POST /api/public/shares/:token/clone` | Public shared folder view (no login required) · 1-click clone into signed-in account |
+| `POST /api/inbox/capture` | Global Quick Capture (`Ctrl+K` / Web Clipper) into auto-managed `Quick Inbox → Unsorted` |
+| `GET /api/resources` | Cross-workspace All Resources library feed (includes pins, status modes & signed file URLs) |
+| `POST /api/resources/:id/pin` · `POST /api/resources/:id/status` · `POST /api/resources/:id/move` | Toggle `★` pin · Set mode (`study \| to_read \| reference \| archived`) · Move card across folders |
+| `GET / POST /api/categories/:categoryId/resources` | List · Create resource (JSON or `multipart/form-data` with `file` or `url` + auto AI enrichment) |
+| `POST /api/categories/:categoryId/resources/batch-links` | Tab-Dump batch import of up to 15 public URLs with SSRF-safe extraction & auto-tagging |
 | `PATCH / DELETE /api/categories/:categoryId/resources/:id` | Update metadata/notes · Delete resource (+ stored file) |
 | `GET /api/categories/:categoryId/resources/:id/file-url` | Issue fresh 1-hour signed download URL after ownership check |
 | `POST /api/categories/:categoryId/resources/:id/summarize` | Extract text / run Vision OCR, (re)generate AI summary & rebuild vector index |
 | `POST /api/categories/:categoryId/resources/:id/flashcards` | Distill resource into `2–8` atomic Q&A flashcard resources in the same category |
 | `POST /api/categories/:categoryId/resources/:id/rate` | Record SM-2 recall rating (`again \| hard \| good \| easy`) |
-| `GET /api/revision` | Resources currently due for spaced-repetition review |
+| `GET /api/revision` | Study-mode resources currently due or marked for spaced-repetition review |
 | `GET /api/search?q=` · `GET /api/search/semantic?q=` | Case-insensitive keyword search · `pgvector` semantic meaning search |
-| `GET /api/ai/usage` | Current user's Gemini calls used today, daily limit, and UTC reset timestamp |
-| `POST /api/ai/chat` | Grounded RAG Q&A over user's notebook chunks (`question`, optional `subjectId`/`categoryId`, `history`) |
-| `POST /api/ai/quiz` | Generate grounded technical mock-interview questions (`subjectId`/`categoryId`/`resourceId`, `difficulty`, `count`) |
-| `POST /api/ai/quiz/evaluate` | Grade candidate's mock-interview answer with score, verdict, strengths, gaps & model answer |
-| `GET / POST /api/tasks` | List date-ordered tasks · Create task |
-| `PATCH /api/tasks/:id` · `PATCH /api/tasks/:id/toggle` · `DELETE /api/tasks/:id` | Edit title/date · Toggle completion · Delete task |
+| `GET /api/ai/usage` · `POST /api/ai/chat` | Daily AI quota meter · Grounded RAG Q&A with citations & follow-ups |
+| `POST /api/ai/quiz` · `POST /api/ai/quiz/evaluate` | Generate grounded mock-interview questions · Grade candidate answers |
+| `GET / POST /api/coding/problems` · `PATCH / DELETE .../:id` · `POST .../:id/review` | LeetCode & DSA tracker with 3-day spaced review cycle |
+| `GET / POST /api/coding/projects` · `PATCH / DELETE .../:id` | Project Ideas Space blueprints, stages, tech stacks & attached resources |
+| `GET / POST /api/tasks` · `PATCH .../:id` · `PATCH .../:id/toggle` · `DELETE .../:id` | Daily date-scoped tasks CRUD & completion toggle |
+| `GET / POST /api/tasks/weekly-goals` · `PATCH .../:id/toggle` · `DELETE .../:id` | ISO-Monday Weekly Goals focus board |
+| `GET / POST /api/reminders` · `PATCH / DELETE /api/reminders/:id` | Timed popup reminders (`pending`, `snooze`, `done`) |
 
 ### Standard Error Shape
 Every error returns `{ "error": "Human-readable message", "code": "MACHINE_CODE" }`:
@@ -218,24 +253,27 @@ Every error returns `{ "error": "Human-readable message", "code": "MACHINE_CODE"
 
 ```text
 prepall/
+├── render.yaml                 # Render Blueprint for Express + Prisma production deployment
 ├── client/                     # React 19 + Vite frontend
+│   ├── vercel.json             # Vercel SPA deep-link rewrite & security headers
+│   ├── public/_redirects       # Netlify / Cloudflare Pages SPA deep-link rewrite
 │   ├── src/
 │   │   ├── api/axios.js        # Axios client with Supabase Bearer token interceptor
-│   │   ├── components/         # Shell (sidebar + notebook frame), AuthLayout, ResourceBody
+│   │   ├── components/         # Shell, QuickCaptureModal, ScratchpadDrawer, FocusTimer, ReminderPopup, MarkdownContent, BookmarkletBar, ResourceBody
 │   │   ├── context/            # AuthContext (Supabase session lifecycle)
-│   │   ├── lib/                # Theme palette/icons, date & review-stamp formatters
-│   │   ├── pages/              # Dashboard, SubjectPage, CategoryPage, RevisionPage, InterviewPrepPage, TasksPage, Login, Register
+│   │   ├── lib/                # Theme palette, formatters, exportPack, bookmarklet, quotes, revisionStore, reminderStore
+│   │   ├── pages/              # Dashboard, LibraryPage, SubjectPage, CategoryPage, RevisionPage, CodingPage, InterviewPrepPage, TasksPage, CapturePage, SharedFolderPage, Login, Register
 │   │   └── index.css           # Editorial Study-Desk & Field-Notebook design system
-│   └── tests/                  # Vitest + React Testing Library suites
+│   └── tests/                  # Vitest + React Testing Library suites (80 tests)
 ├── server/                     # Express 5 + Prisma 6 API
-│   ├── prisma/                 # schema.prisma + SQL migrations (pgvector, CHECK constraints, AiUsage)
+│   ├── prisma/                 # schema.prisma + numbered SQL migrations (pgvector, CHECK constraints, Coding, Library, WeeklyGoals, Shares, Reminders)
 │   ├── src/
-│   │   ├── controllers/        # subject, category, resource, ai, and task controllers
-│   │   ├── lib/                # fileValidation, extractText (zero-dep OOXML/UTF), ai (Gemini + failover), scheduler (SM-2), chunking, storage
+│   │   ├── controllers/        # subject, category, resource, library, share, coding, task, reminder, and ai controllers
+│   │   ├── lib/                # fileValidation, extractText, webExtract (SSRF-safe), ai (Gemini + failover), scheduler (SM-2), chunking, storage
 │   │   ├── middleware/         # JWT auth, per-IP & per-user rate limiters, Multer upload, error handler
 │   │   ├── routes/             # Express routers
 │   │   └── services/           # aiService (atomic quota reservation) & indexService (versioned pgvector indexing & RAG retrieval)
-│   └── tests/                  # Unit, API integration, security, migration & contract suites
+│   └── tests/                  # Unit, API integration, security, migration & contract suites (147 unit/contract tests + DB suites)
 └── ARCHITECTURE.md             # Deep-dive design decisions & trade-offs
 ```
 
